@@ -1,0 +1,129 @@
+import { useEffect, useState } from 'react';
+import { G, SW, GENERIC_STEPS } from '../shared/catalog.js';
+
+// ---------- texte ----------
+export const norm = (t) => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+export const fmt = (x) => {
+  if (Math.abs(x - 0.25) < 0.01) return '¼';
+  const r = Math.round(x * 10) / 10;
+  if (r === 0.5) return '½';
+  return String(r).replace('.', ',');
+};
+export const plural = (n, one, many = one + 's') => `${n} ${n > 1 ? many : one}`;
+export const newId = (prefix) => prefix + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+export function greeting() {
+  const h = new Date().getHours();
+  return h >= 5 && h < 18 ? 'Bonjour' : 'Bonsoir';
+}
+
+// Recette maison (format serveur) -> cocktail affichable
+export function toCocktail(r, I) {
+  const sw = SW[r.color] || SW[0];
+  const ing = r.ing.filter((x) => I[x[0]]);
+  return {
+    id: r.id, name: r.name, cat: 'Création', glass: G[r.glass] ? r.glass : 'rocks',
+    alc: ing.some((x) => I[x[0]][1] === 'Alcools'),
+    drink: sw[0], bg: sw[1], garnish: '#7BD88F', time: r.time, level: r.level,
+    desc: r.desc || 'Ma recette maison.', ing,
+    steps: r.steps && r.steps.length ? r.steps : GENERIC_STEPS,
+    colorIdx: r.color, mine: true,
+  };
+}
+
+// ---------- API ----------
+// Toutes les écritures passent par une file : elles partent une par une, dans
+// l'ordre. Le premier enregistrement crée le profil invité côté serveur.
+let chain = Promise.resolve();
+export function enqueue(fn) {
+  const p = chain.then(fn, fn);
+  chain = p.catch(() => {});
+  return p;
+}
+export async function api(method, url, body, { keepalive = false } = {}) {
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      keepalive,
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    const e = new Error('Connexion impossible. Vérifie ton réseau.');
+    e.network = true;
+    throw e;
+  }
+  let data = null;
+  try { data = await res.json(); } catch { /* réponse vide */ }
+  if (!res.ok) {
+    const e = new Error(data?.error || 'Erreur du serveur, réessaie dans un instant.');
+    e.status = res.status;
+    throw e;
+  }
+  return data;
+}
+
+// ---------- routes ----------
+export const NAV_KEYS = ['home', 'recipes', 'bar', 'shaker', 'favs'];
+export const PATHS = { home: '/', recipes: '/recettes', bar: '/bar', shaker: '/shaker', favs: '/favoris', create: '/creer' };
+
+export function parseRoute(pathname) {
+  const p = pathname.replace(/\/+$/, '') || '/';
+  let m;
+  if (p === '/') return { screen: 'home' };
+  if (p === '/recettes') return { screen: 'recipes' };
+  if ((m = p.match(/^\/recettes\/([A-Za-z0-9_-]{1,40})$/))) return { screen: 'detail', id: m[1] };
+  if (p === '/bar') return { screen: 'bar' };
+  if (p === '/shaker') return { screen: 'shaker' };
+  if (p === '/favoris') return { screen: 'favs' };
+  if (p === '/creer') return { screen: 'create' };
+  if ((m = p.match(/^\/creer\/([A-Za-z0-9_-]{1,40})$/))) return { screen: 'create', id: m[1] };
+  return { screen: 'notfound' };
+}
+
+const readLoc = (pop = false) => ({ path: location.pathname, state: history.state || {}, pop });
+
+export function navigate(to, { replace = false, state = {} } = {}) {
+  const cur = history.state || {};
+  history.replaceState({ ...cur, scroll: window.scrollY }, '');
+  const idx = (cur.idx || 0) + (replace ? 0 : 1);
+  history[replace ? 'replaceState' : 'pushState']({ ...state, idx }, '', to);
+  window.dispatchEvent(new Event('locationchange'));
+}
+
+// Retour arrière dans l'app si possible, sinon vers une page de repli.
+export function goBack(fallback = '/') {
+  if ((history.state?.idx || 0) > 0) history.back();
+  else navigate(fallback, { replace: true });
+}
+
+export function useLocation() {
+  const [loc, setLoc] = useState(() => readLoc());
+  useEffect(() => {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    if (!history.state) history.replaceState({ idx: 0 }, '');
+    const onPush = () => setLoc(readLoc(false));
+    const onPop = () => setLoc(readLoc(true));
+    window.addEventListener('locationchange', onPush);
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('locationchange', onPush);
+      window.removeEventListener('popstate', onPop);
+    };
+  }, []);
+  return loc;
+}
+
+// Liens internes : clic normal = navigation dans l'app, clic molette/Ctrl = nouvel onglet.
+export function linkProps(to, opts) {
+  return {
+    href: to,
+    onClick: (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      navigate(to, opts);
+    },
+  };
+}

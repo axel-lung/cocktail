@@ -1,0 +1,14 @@
+{
+  "name": "Shaker — cocktails à la maison",
+  "short_name": "Shaker",
+  "description": "Recettes de cocktails, mon bar, shaker surprise et recettes maison.",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F5FBF8",
+  "theme_color": "#F5FBF8",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

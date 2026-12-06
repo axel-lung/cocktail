@@ -1,0 +1,395 @@
+import express from 'express';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { pool, q, tx } from './db.js';
+import {
+  ING, COCKTAILS, GROUPS, G, SW, TIMES, LEVELS, UNITS, NIC, ACCENTS, LIMITS,
+} from '../shared/catalog.js';
+
+const PORT = Number(process.env.PORT) || 3000;
+const COOKIE = 'shaker_sid';
+const SESSION_DAYS = 365;
+const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
+
+const app = express();
+app.disable('x-powered-by');
+// Derrière Traefik : 1 proxy de confiance (pour l'IP réelle et le HTTPS).
+const tp = process.env.TRUST_PROXY ?? '1';
+app.set('trust proxy', /^\d+$/.test(tp) ? Number(tp) : tp === 'true' ? true : tp === 'false' ? false : tp);
+
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Content-Security-Policy', [
+    "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:", "font-src 'self'", "connect-src 'self'", "manifest-src 'self'",
+    "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
+  ].join('; '));
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+  next();
+});
+
+// ---------- utilitaires ----------
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
+const norm = (t) => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
+const isId = (s) => typeof s === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(s);
+const clean = (s, max) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const fail = (status, msg) => { throw new HttpError(status, msg); };
+
+function readCookie(req, name) {
+  const raw = req.headers.cookie || '';
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return null;
+}
+function setCookie(req, res, value, maxAge) {
+  res.append('Set-Cookie', `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${req.secure ? '; Secure' : ''}`);
+}
+
+// ---------- mots de passe (scrypt, sans dépendance native) ----------
+const scrypt = promisify(crypto.scrypt);
+async function hashPassword(pw) {
+  const salt = crypto.randomBytes(16);
+  const key = await scrypt(pw.normalize('NFKC'), salt, 64, { N: 16384, r: 8, p: 1 });
+  return `scrypt$16384$8$1$${salt.toString('base64')}$${key.toString('base64')}`;
+}
+async function verifyPassword(pw, stored) {
+  const [algo, N, r, p, salt, hash] = String(stored || '').split('$');
+  if (algo !== 'scrypt') return false;
+  const expected = Buffer.from(hash, 'base64');
+  const key = await scrypt(pw.normalize('NFKC'), Buffer.from(salt, 'base64'), expected.length, { N: +N, r: +r, p: +p });
+  return crypto.timingSafeEqual(key, expected);
+}
+const DUMMY_HASH = await hashPassword(crypto.randomBytes(12).toString('hex'));
+
+// ---------- limitation des tentatives de connexion ----------
+const attempts = new Map();
+function tooMany(key, max = 10, windowMs = 15 * 60_000) {
+  const now = Date.now();
+  const a = attempts.get(key);
+  if (!a || a.reset < now) { attempts.set(key, { n: 1, reset: now + windowMs }); return false; }
+  a.n++;
+  return a.n > max;
+}
+setInterval(() => { const now = Date.now(); for (const [k, a] of attempts) if (a.reset < now) attempts.delete(k); }, 60_000).unref();
+
+// ---------- sessions ----------
+async function createSession(req, res, userId) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  await q(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + make_interval(days => $3))`,
+    [sha(token), userId, SESSION_DAYS]);
+  setCookie(req, res, token, SESSION_DAYS * 86400);
+}
+
+app.use(wrap(async (req, res, next) => {
+  req.user = null;
+  if (!req.path.startsWith('/api/')) return next();
+  const token = readCookie(req, COOKIE);
+  if (token && /^[A-Za-z0-9_-]{20,100}$/.test(token)) {
+    const h = sha(token);
+    const { rows } = await q(
+      `SELECT u.*, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = $1 AND s.expires_at > now()`, [h]);
+    if (rows[0]) {
+      req.user = rows[0];
+      req.sessionHash = h;
+      // Session glissante : prolongée au plus une fois par semaine.
+      if (new Date(rows[0].expires_at) < new Date(Date.now() + (SESSION_DAYS - 7) * 86400_000)) {
+        await q(`UPDATE sessions SET expires_at = now() + make_interval(days => $2) WHERE token_hash = $1`, [h, SESSION_DAYS]);
+        setCookie(req, res, token, SESSION_DAYS * 86400);
+      }
+    }
+  }
+  next();
+}));
+
+// Les écritures créent un profil invité à la volée : pas d'inscription obligatoire.
+const ensureUser = wrap(async (req, res, next) => {
+  if (!req.user) {
+    const { rows } = await q('INSERT INTO users DEFAULT VALUES RETURNING *');
+    await createSession(req, res, rows[0].id);
+    req.user = rows[0];
+  }
+  next();
+});
+
+app.use('/api', express.json({ limit: '64kb' }));
+
+// ---------- état ----------
+async function loadState(user, db = pool) {
+  if (!user) return { user: null, stock: [], favs: [], prefs: {}, ingredients: [], recipes: [] };
+  const [ings, recs] = await Promise.all([
+    db.query('SELECT id, name, grp, color FROM ingredients WHERE user_id = $1 ORDER BY created_at', [user.id]),
+    db.query('SELECT id, data FROM recipes WHERE user_id = $1 ORDER BY created_at', [user.id]),
+  ]);
+  return {
+    // Un invité (profil sans pseudo) n'est pas un compte : user reste null.
+    user: user.username ? { username: user.username } : null,
+    stock: user.stock, favs: user.favs, prefs: user.prefs || {},
+    ingredients: ings.rows,
+    recipes: recs.rows.map((r) => ({ ...r.data, id: r.id })),
+  };
+}
+const customIngIds = async (userId) =>
+  new Set((await q('SELECT id FROM ingredients WHERE user_id = $1', [userId])).rows.map((r) => r.id));
+const recipeIds = async (userId) =>
+  new Set((await q('SELECT id FROM recipes WHERE user_id = $1', [userId])).rows.map((r) => r.id));
+
+const uniqueIds = (list, valid) => {
+  if (!Array.isArray(list)) fail(400, 'Liste invalide.');
+  const out = [];
+  for (const id of list) if (isId(id) && valid(id) && !out.includes(id)) out.push(id);
+  return out.slice(0, LIMITS.list);
+};
+
+app.get('/api/health', wrap(async (req, res) => {
+  await q('SELECT 1');
+  res.set('Cache-Control', 'no-store').json({ ok: true });
+}));
+
+app.get('/api/me', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store').json(await loadState(req.user));
+}));
+
+app.put('/api/state', ensureUser, wrap(async (req, res) => {
+  const { stock, favs, prefs } = req.body || {};
+  const sets = [];
+  const vals = [req.user.id];
+  if (stock !== undefined) {
+    const mine = await customIngIds(req.user.id);
+    vals.push(uniqueIds(stock, (id) => ING[id] || mine.has(id)));
+    sets.push(`stock = $${vals.length}`);
+  }
+  if (favs !== undefined) {
+    const mine = await recipeIds(req.user.id);
+    vals.push(uniqueIds(favs, (id) => COCKTAILS.some((c) => c.id === id) || mine.has(id)));
+    sets.push(`favs = $${vals.length}`);
+  }
+  if (prefs !== undefined) {
+    if (!prefs || typeof prefs !== 'object') fail(400, 'Préférences invalides.');
+    const p = {
+      noAlc: prefs.noAlc === true,
+      barOnly: prefs.barOnly === true,
+      accent: ACCENTS.some((a) => a[0] === prefs.accent) ? prefs.accent : ACCENTS[0][0],
+    };
+    vals.push(JSON.stringify(p));
+    sets.push(`prefs = $${vals.length}::jsonb`);
+  }
+  if (sets.length) await q(`UPDATE users SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, vals);
+  res.json({ ok: true });
+}));
+
+// ---------- ingrédients maison ----------
+app.post('/api/ingredients', ensureUser, wrap(async (req, res) => {
+  const { id, name: rawName, grp, color } = req.body || {};
+  const name = clean(rawName, LIMITS.name);
+  if (!isId(id) || ING[id]) fail(400, 'Identifiant invalide.');
+  if (!name) fail(400, 'Donne un nom à ton ingrédient.');
+  if (!GROUPS.includes(grp)) fail(400, 'Catégorie inconnue.');
+  if (!NIC.includes(color)) fail(400, 'Couleur inconnue.');
+  const { rows } = await q('SELECT id, name FROM ingredients WHERE user_id = $1', [req.user.id]);
+  if (rows.some((r) => r.id === id)) return res.json({ ok: true }); // déjà créé (nouvel essai)
+  if (rows.length >= LIMITS.customIng) fail(400, 'Tu as atteint le nombre maximum d’ingrédients maison.');
+  const n = norm(name);
+  if (Object.values(ING).some((x) => norm(x[0]) === n) || rows.some((r) => norm(r.name) === n)) fail(409, 'Cet ingrédient existe déjà.');
+  await q('INSERT INTO ingredients (user_id, id, name, grp, color) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING',
+    [req.user.id, id, name, grp, color]);
+  res.status(201).json({ ok: true });
+}));
+
+app.delete('/api/ingredients/:id', ensureUser, wrap(async (req, res) => {
+  const { id } = req.params;
+  if (!isId(id)) fail(400, 'Identifiant invalide.');
+  const used = await q(
+    `SELECT data->>'name' AS name FROM recipes WHERE user_id = $1
+     AND EXISTS (SELECT 1 FROM jsonb_array_elements(data->'ing') e WHERE e->>0 = $2)`, [req.user.id, id]);
+  if (used.rows.length) {
+    return res.status(409).json({ error: `Utilisé dans : ${used.rows.map((r) => r.name).join(', ')}.` });
+  }
+  await tx(async (db) => {
+    await db.query('DELETE FROM ingredients WHERE user_id = $1 AND id = $2', [req.user.id, id]);
+    await db.query('UPDATE users SET stock = array_remove(stock, $2), updated_at = now() WHERE id = $1', [req.user.id, id]);
+  });
+  res.json({ ok: true });
+}));
+
+// ---------- recettes maison ----------
+app.put('/api/recipes/:id', ensureUser, wrap(async (req, res) => {
+  const { id } = req.params;
+  if (!isId(id) || COCKTAILS.some((c) => c.id === id)) fail(400, 'Identifiant invalide.');
+  const b = req.body || {};
+  const name = clean(b.name, LIMITS.recipeName);
+  if (!name) fail(400, 'Donne un nom à ton cocktail.');
+  if (!G[b.glass]) fail(400, 'Verre inconnu.');
+  if (!Number.isInteger(b.color) || b.color < 0 || b.color >= SW.length) fail(400, 'Couleur inconnue.');
+  if (!TIMES.includes(b.time) || !LEVELS.includes(b.level)) fail(400, 'Temps ou difficulté invalide.');
+  if (!Array.isArray(b.ing) || !b.ing.length || b.ing.length > LIMITS.ing) fail(400, 'Ajoute entre 1 et 30 ingrédients.');
+  const mine = await customIngIds(req.user.id);
+  const ing = [];
+  for (const row of b.ing) {
+    if (!Array.isArray(row)) fail(400, 'Ingrédient invalide.');
+    const [iid, qty, unit] = row;
+    if (!isId(iid) || !(ING[iid] || mine.has(iid))) fail(400, 'Ingrédient inconnu.');
+    if (ing.some((x) => x[0] === iid)) continue;
+    const okQty = typeof qty === 'number' && Number.isFinite(qty) && qty > 0 && qty <= 1000;
+    if (qty !== null && !okQty) fail(400, 'Quantité invalide.');
+    if (!(unit === '' || UNITS.includes(unit))) fail(400, 'Unité inconnue.');
+    ing.push(qty === null || unit === 'à ton goût' ? [iid, null, ''] : [iid, Math.round(qty * 100) / 100, unit]);
+  }
+  if (!Array.isArray(b.steps)) fail(400, 'Étapes invalides.');
+  const steps = b.steps.map((s) => clean(s, LIMITS.step)).filter(Boolean).slice(0, LIMITS.steps);
+  const data = {
+    name, desc: clean(b.desc, LIMITS.desc), glass: b.glass, color: b.color,
+    time: b.time, level: b.level, ing, steps,
+  };
+  const exists = await q('SELECT 1 FROM recipes WHERE user_id = $1 AND id = $2', [req.user.id, id]);
+  if (!exists.rows.length) {
+    const { rows } = await q('SELECT count(*)::int AS n FROM recipes WHERE user_id = $1', [req.user.id]);
+    if (rows[0].n >= LIMITS.recipes) fail(400, 'Tu as atteint le nombre maximum de recettes.');
+  }
+  await q(`INSERT INTO recipes (user_id, id, data) VALUES ($1, $2, $3)
+           ON CONFLICT (user_id, id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`,
+  [req.user.id, id, JSON.stringify(data)]);
+  res.json({ ok: true, recipe: { ...data, id } });
+}));
+
+app.delete('/api/recipes/:id', ensureUser, wrap(async (req, res) => {
+  const { id } = req.params;
+  if (!isId(id)) fail(400, 'Identifiant invalide.');
+  await tx(async (db) => {
+    await db.query('DELETE FROM recipes WHERE user_id = $1 AND id = $2', [req.user.id, id]);
+    await db.query('UPDATE users SET favs = array_remove(favs, $2), updated_at = now() WHERE id = $1', [req.user.id, id]);
+  });
+  res.json({ ok: true });
+}));
+
+// ---------- comptes ----------
+function readCredentials(body) {
+  const username = typeof body?.username === 'string' ? body.username.trim() : '';
+  const password = typeof body?.password === 'string' ? body.password : '';
+  return { username, password };
+}
+
+app.post('/api/auth/register', wrap(async (req, res) => {
+  const { username, password } = readCredentials(req.body);
+  if (!/^[\p{L}\p{N}_.-]{3,24}$/u.test(username)) fail(400, 'Ton pseudo doit faire 3 à 24 caractères (lettres, chiffres, . _ -).');
+  if (password.length < 8 || password.length > 200) fail(400, 'Ton mot de passe doit faire au moins 8 caractères.');
+  if (req.user?.username) fail(400, 'Tu es déjà connecté.');
+  if (tooMany('reg:' + req.ip, 20, 60 * 60_000)) fail(429, 'Trop de tentatives, réessaie plus tard.');
+  const hash = await hashPassword(password);
+  let user;
+  try {
+    if (req.user) {
+      // Le profil invité devient un compte : on garde tout ce qu'il contient.
+      ({ rows: [user] } = await q('UPDATE users SET username = $2, password_hash = $3, updated_at = now() WHERE id = $1 RETURNING *',
+        [req.user.id, username, hash]));
+    } else {
+      ({ rows: [user] } = await q('INSERT INTO users (username, password_hash) VALUES ($1, $2) RETURNING *', [username, hash]));
+      await createSession(req, res, user.id);
+    }
+  } catch (err) {
+    if (err.code === '23505') fail(409, 'Ce pseudo est déjà pris.');
+    throw err;
+  }
+  res.status(201).json(await loadState(user));
+}));
+
+app.post('/api/auth/login', wrap(async (req, res) => {
+  const { username, password } = readCredentials(req.body);
+  if (!username || !password) fail(400, 'Indique ton pseudo et ton mot de passe.');
+  if (tooMany('ip:' + req.ip, 20) || tooMany('user:' + norm(username), 10)) fail(429, 'Trop de tentatives, réessaie dans quelques minutes.');
+  const { rows } = await q('SELECT * FROM users WHERE lower(username) = lower($1)', [username]);
+  const account = rows[0];
+  const ok = await verifyPassword(password, account ? account.password_hash : DUMMY_HASH);
+  if (!account || !ok) fail(401, 'Pseudo ou mot de passe incorrect.');
+
+  const current = req.user;
+  if (current && current.id === account.id) return res.json(await loadState(account));
+  if (current && !current.username) {
+    // On fusionne le bar de l'invité dans le compte, puis on supprime l'invité.
+    await tx(async (db) => {
+      await db.query(
+        `UPDATE users SET
+           stock = stock || ARRAY(SELECT x FROM unnest($2::text[]) x WHERE NOT x = ANY(stock)),
+           favs  = favs  || ARRAY(SELECT x FROM unnest($3::text[]) x WHERE NOT x = ANY(favs)),
+           updated_at = now()
+         WHERE id = $1`, [account.id, current.stock, current.favs]);
+      await db.query(`INSERT INTO ingredients (user_id, id, name, grp, color, created_at)
+        SELECT $1, id, name, grp, color, created_at FROM ingredients WHERE user_id = $2 ON CONFLICT DO NOTHING`, [account.id, current.id]);
+      await db.query(`INSERT INTO recipes (user_id, id, data, created_at, updated_at)
+        SELECT $1, id, data, created_at, updated_at FROM recipes WHERE user_id = $2 ON CONFLICT DO NOTHING`, [account.id, current.id]);
+      await db.query('DELETE FROM users WHERE id = $1', [current.id]);
+    });
+  } else if (current) {
+    await q('DELETE FROM sessions WHERE token_hash = $1', [req.sessionHash]);
+  }
+  await createSession(req, res, account.id);
+  attempts.delete('user:' + norm(username));
+  const fresh = (await q('SELECT * FROM users WHERE id = $1', [account.id])).rows[0];
+  res.json(await loadState(fresh));
+}));
+
+app.post('/api/auth/logout', wrap(async (req, res) => {
+  if (req.sessionHash) await q('DELETE FROM sessions WHERE token_hash = $1', [req.sessionHash]);
+  setCookie(req, res, '', 0);
+  res.json(await loadState(null));
+}));
+
+app.delete('/api/me', wrap(async (req, res) => {
+  if (req.user) await q('DELETE FROM users WHERE id = $1', [req.user.id]);
+  setCookie(req, res, '', 0);
+  res.json(await loadState(null));
+}));
+
+app.use('/api', (req, res) => res.status(404).json({ error: 'Introuvable.' }));
+
+// ---------- site (build Vite) ----------
+app.use('/assets', express.static(path.join(DIST, 'assets'), { immutable: true, maxAge: '1y', index: false }));
+app.use(express.static(DIST, {
+  index: false,
+  setHeaders: (res, file) => {
+    res.setHeader('Cache-Control', file.includes(`${path.sep}fonts${path.sep}`) ? 'public, max-age=2592000' : 'public, max-age=3600');
+  },
+}));
+app.get('*', (req, res, next) => {
+  if (!req.accepts('html')) return next();
+  res.set('Cache-Control', 'no-cache').sendFile(path.join(DIST, 'index.html'), (err) => err && next(err));
+});
+
+// ---------- erreurs ----------
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+  if (err.type === 'entity.parse.failed' || err.type === 'entity.too.large') return res.status(400).json({ error: 'Requête invalide.' });
+  console.error(`[web] ${req.method} ${req.path} :`, err);
+  res.status(500).json({ error: 'Erreur du serveur, réessaie dans un instant.' });
+});
+
+// ---------- ménage quotidien : sessions expirées et invités abandonnés ----------
+async function cleanup() {
+  try {
+    const s = await q('DELETE FROM sessions WHERE expires_at < now()');
+    const u = await q(`DELETE FROM users u WHERE u.username IS NULL
+      AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id)`);
+    if (s.rowCount || u.rowCount) console.log(`[cleanup] ${s.rowCount} session(s), ${u.rowCount} invité(s) supprimé(s)`);
+  } catch (err) {
+    console.error('[cleanup]', err.message);
+  }
+}
+setTimeout(cleanup, 60_000).unref();
+setInterval(cleanup, 24 * 3600_000).unref();
+
+const server = app.listen(PORT, () => console.log(`[web] Shaker écoute sur le port ${PORT}`));
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, () => {
+    server.close(() => pool.end().finally(() => process.exit(0)));
+    setTimeout(() => process.exit(0), 8000).unref();
+  });
+}

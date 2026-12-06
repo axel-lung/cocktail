@@ -1,0 +1,78 @@
+name: cocktail
+
+# Connexion à la base, commune à la migration et au site
+x-db-env: &db-env
+  PGHOST: cocktail-db
+  PGPORT: "5432"
+  PGDATABASE: cocktail
+  PGUSER: cocktail
+  PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}
+
+services:
+  cocktail-db:
+    container_name: cocktail-db
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cocktail
+      POSTGRES_USER: cocktail
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cocktail -d cocktail"]
+      interval: 5s
+      retries: 10
+
+  # Crée / met à jour les tables puis s'arrête
+  cocktail-migrate:
+    container_name: cocktail-migrate
+    image: cocktail-app
+    build: .
+    command: ["node", "server/migrate.js"]
+    environment: *db-env
+    depends_on:
+      cocktail-db: { condition: service_healthy }
+
+  # Seul service exposé : servi par le Traefik déjà en place sur le serveur
+  # (réseau externe "traefik", entrypoint "websecure", ACME "myresolver").
+  cocktail-web:
+    container_name: cocktail-web
+    image: cocktail-app
+    restart: unless-stopped
+    environment:
+      <<: *db-env
+      PORT: "3000"
+      # Traefik est le seul proxy devant le site : on lui fait confiance pour
+      # l'IP du client et le HTTPS (cookies « Secure »).
+      TRUST_PROXY: "1"
+    labels:
+      - "traefik.enable=true"
+      # cocktail-web est sur deux réseaux : on indique à Traefik lequel l'atteint
+      - "traefik.docker.network=traefik"
+      - "traefik.http.routers.cocktail.rule=Host(`${APP_DOMAIN:?APP_DOMAIN manquant dans .env}`)"
+      - "traefik.http.routers.cocktail.entrypoints=websecure"
+      - "traefik.http.routers.cocktail.tls=true"
+      - "traefik.http.routers.cocktail.tls.certresolver=myresolver"
+      - "traefik.http.services.cocktail.loadbalancer.server.port=3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # Traefik ne route que vers un conteneur sain : on vérifie toutes les 2 s
+      # au démarrage plutôt que d'attendre 30 s après chaque déploiement (Docker Engine 25+).
+      start_period: 30s
+      start_interval: 2s
+    depends_on:
+      cocktail-migrate: { condition: service_completed_successfully }
+    networks:
+      - default
+      - traefik
+
+volumes:
+  pgdata:
+
+networks:
+  traefik:
+    name: traefik
+    external: true

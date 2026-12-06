@@ -1,0 +1,25 @@
+{
+  "name": "shaker-cocktails",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Shaker — cocktail.alng.fr : recettes, mon bar, shaker surprise et recettes maison.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "vite",
+    "dev:api": "node --watch server/server.js",
+    "build": "vite build",
+    "migrate": "node server/migrate.js",
+    "start": "node server/server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vite": "^6.0.7"
+  }
+}
