@@ -40,6 +40,25 @@ export function Glass({ c, bubbles = 3, stroke = 2.5, className }) {
   );
 }
 
+// Photos des cocktails : src/assets/cocktails/<identifiant>.webp (ou .png, .jpg).
+// La liste est établie à la compilation.
+const PHOTOS = Object.fromEntries(
+  Object.entries(import.meta.glob('./assets/cocktails/*.{webp,png,jpg}', { eager: true, query: '?url', import: 'default' }))
+    .map(([file, url]) => [file.replace(/^.*\/|\.\w+$/g, ''), url]),
+);
+export const photoOf = (c) => PHOTOS[c.id];
+
+// Le nom du cocktail est toujours écrit à côté : la photo est décorative.
+export function Photo({ src, className = '' }) {
+  return <img src={src} alt="" loading="lazy" decoding="async" draggable="false" className={`photo ${className}`} />;
+}
+
+// La photo du cocktail si elle existe, sinon le verre illustré.
+export function CocktailArt({ c, ...glass }) {
+  const src = photoOf(c);
+  return src ? <Photo src={src} /> : <Glass c={c} {...glass} />;
+}
+
 export function ShakerArt({ accent, className, width, height, bubbles = false, style }) {
   return (
     <svg viewBox="0 0 120 200" width={width} height={height} aria-hidden="true" focusable="false" className={className} style={style}>
@@ -110,7 +129,7 @@ export function CocktailCard({ c, fav, link, onToggleFav, delay = 0 }) {
   return (
     <div className="ccard up" style={{ background: c.bg, animationDelay: `${delay}s` }}>
       <a className="ccard-main" {...link}>
-        <span className="ccard-art"><Glass c={c} /></span>
+        <span className="ccard-art"><CocktailArt c={c} /></span>
         <span className="ccard-name">{c.name}</span>
         <span className="ccard-meta">{c.time} · {c.level}</span>
       </a>
@@ -122,7 +141,7 @@ export function CocktailCard({ c, fav, link, onToggleFav, delay = 0 }) {
 export function Thumb({ c }) {
   return (
     <span className="thumb" style={{ background: c.bg }}>
-      <Glass c={c} bubbles={0} stroke={4} />
+      <CocktailArt c={c} bubbles={0} stroke={4} />
     </span>
   );
 }

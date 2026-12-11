@@ -103,6 +103,8 @@ Tout est dans `shared/catalog.js` :
 - un ingrédient : une ligne dans `ING` (`id: [nom, groupe, couleur]`) ;
 - un cocktail : une ligne `K(...)` dans `COCKTAILS` (identifiant, nom, alcool, catégorie, verre, couleurs, temps, niveau, description, ingrédients `[id, quantité, unité]`, étapes).
 
+Photo du cocktail (facultative) : dépose `src/assets/cocktails/<identifiant>.webp` (`.png` et `.jpg` acceptés), par exemple `mojito.webp`. Image carrée, verre centré sur environ 75 % de la hauteur, fond uni de la couleur `bg` du cocktail. Sans photo, le verre dessiné s'affiche.
+
 Les identifiants servent de clés en base (bar, favoris) : ne renomme pas un identifiant existant. Reconstruis ensuite l'image (`docker compose up -d --build`).
 
 ## Polices

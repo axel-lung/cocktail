@@ -1,5 +1,5 @@
 import { CATS, TRENDING, COCKTAILS } from '../../shared/catalog.js';
-import { Glass, Icon, IC, Lime, ShakerArt, Switch } from '../components.jsx';
+import { CocktailArt, Icon, IC, Lime, ShakerArt, Switch } from '../components.jsx';
 import { greeting, linkProps, navigate, plural } from '../lib.js';
 
 export default function Home({ ctx }) {
@@ -81,7 +81,7 @@ export default function Home({ ctx }) {
         <div className="hscroll" style={{ gap: 12 }}>
           {trending.map((c, i) => (
             <a key={c.id} className="mini-card up" style={{ background: c.bg, animationDelay: `${i * 0.05}s` }} {...open(c)}>
-              <span className="ccard-art"><Glass c={c} /></span>
+              <span className="ccard-art"><CocktailArt c={c} /></span>
               <span className="ccard-name">{c.name}</span>
               <span className="ccard-meta">{c.time} · {c.level}</span>
             </a>

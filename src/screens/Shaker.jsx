@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Glass, ShakerArt, Switch } from '../components.jsx';
+import { CocktailArt, ShakerArt, Switch } from '../components.jsx';
 
 const SHAKE_MS = 1250;
 
@@ -88,7 +88,7 @@ export default function Shaker({ ctx }) {
         {hasPick && (
           <div className="pop" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, padding: '22px 20px', borderRadius: 28, background: pick.bg, border: '2.5px solid var(--ink)' }}>
             <span style={{ fontSize: 13, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase' }}>Ce soir, ce sera…</span>
-            <span style={{ display: 'block', width: 120, height: 144 }}><Glass c={pick} className="flt" /></span>
+            <span style={{ display: 'block', width: 144, height: 144 }}><CocktailArt c={pick} className="flt" /></span>
             <h2 style={{ fontSize: 30, fontWeight: 800 }}>{pick.name}</h2>
             <p style={{ fontSize: 15, lineHeight: 1.4, color: 'var(--muted2)' }}>{pick.desc}</p>
             <div className="row" style={{ alignSelf: 'stretch', marginTop: 6 }}>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FavButton, Glass, Icon, IC } from '../components.jsx';
+import { FavButton, Glass, Icon, IC, Photo, photoOf } from '../components.jsx';
 import { fmt, goBack, linkProps, navigate } from '../lib.js';
 
 export default function Detail({ ctx, c }) {
@@ -23,6 +23,7 @@ export default function Detail({ ctx, c }) {
   }));
   const haveN = rows.filter((r) => r.has).length;
   const fav = favSet.has(c.id);
+  const photo = photoOf(c);
 
   const share = async () => {
     const url = `${location.origin}/recettes/${c.id}`;
@@ -44,8 +45,12 @@ export default function Detail({ ctx, c }) {
   return (
     <div>
       <div className="hero" style={{ background: c.bg }}>
-        <span aria-hidden="true" className="hero-ring spin" />
-        <span className="pop" style={{ display: 'block', width: 170, height: 204, position: 'relative' }}><Glass c={c} className="flt" /></span>
+        {photo ? <Photo src={photo} className="pop" /> : (
+          <>
+            <span aria-hidden="true" className="hero-ring spin" />
+            <span className="pop" style={{ display: 'block', width: 170, height: 204, position: 'relative' }}><Glass c={c} className="flt" /></span>
+          </>
+        )}
         <button type="button" className="icon-btn" style={{ left: 16 }} aria-label="Retour" onClick={() => goBack('/recettes')}>
           <Icon d={IC.back} size={22} sw={2.4} />
         </button>
