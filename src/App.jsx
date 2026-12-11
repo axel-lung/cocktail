@@ -10,6 +10,7 @@ import Bar from './screens/Bar.jsx';
 import Shaker from './screens/Shaker.jsx';
 import Mine from './screens/Mine.jsx';
 import Editor from './screens/Editor.jsx';
+import Login, { Offline } from './screens/Login.jsx';
 import IngredientSheet from './sheets/IngredientSheet.jsx';
 import AccountSheet from './sheets/AccountSheet.jsx';
 
@@ -32,7 +33,7 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toastMsg]);
 
-  const { s, actions } = useStore(toast);
+  const { s, actions, reload } = useStore(toast);
   const loc = useLocation();
   const route = parseRoute(loc.path);
 
@@ -74,10 +75,14 @@ export default function App() {
   }, [loc]);
 
   const detailCocktail = route.screen === 'detail' ? all.find((c) => c.id === route.id) : null;
+  const signedIn = Boolean(s.user);
   useEffect(() => {
+    if (!signedIn) { document.title = 'Connexion — Shaker'; return; }
     const t = route.screen === 'detail' ? (detailCocktail ? detailCocktail.name : 'Recette introuvable') : TITLES[route.screen];
     document.title = route.screen === 'home' ? t : `${t} — Shaker`;
-  }, [route.screen, detailCocktail]);
+  }, [route.screen, detailCocktail, signedIn]);
+  // Déconnexion : on ferme la feuille éventuellement ouverte.
+  useEffect(() => { if (!signedIn) setSheet(null); }, [signedIn]);
 
   const openIngSheet = useCallback((opts = {}) => setSheet({ type: 'ing', ...opts }), []);
   const openAccount = useCallback(() => setSheet({ type: 'account' }), []);
@@ -87,7 +92,15 @@ export default function App() {
     return <div className="splash" aria-busy="true"><Lime size={72} /><span className="sr-only">Chargement…</span></div>;
   }
 
+  const toasts = (
+    <div role="status" aria-live="polite">
+      {toastMsg && <div key={toastMsg.k} className="toast">{toastMsg.m}</div>}
+    </div>
+  );
+  if (s.loadError) return <><Offline onRetry={reload} />{toasts}</>;
+
   const ctx = { s, actions, I, all, mine, ok, stockSet, favSet, bar, ui, setUi, open, navKey, openIngSheet, openAccount, toast };
+  if (!signedIn) return <><Login ctx={ctx} />{toasts}</>;
 
   let screen;
   switch (route.screen) {
@@ -122,9 +135,7 @@ export default function App() {
 
       {sheet?.type === 'ing' && <IngredientSheet ctx={ctx} opts={sheet} onClose={closeSheet} />}
       {sheet?.type === 'account' && <AccountSheet ctx={ctx} onClose={closeSheet} />}
-      <div role="status" aria-live="polite">
-        {toastMsg && <div key={toastMsg.k} className="toast">{toastMsg.m}</div>}
-      </div>
+      {toasts}
     </div>
   );
 }

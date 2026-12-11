@@ -33,7 +33,8 @@ export function toCocktail(r, I) {
 
 // ---------- API ----------
 // Toutes les écritures passent par une file : elles partent une par une, dans
-// l'ordre. Le premier enregistrement crée le profil invité côté serveur.
+// l'ordre.
+export const AUTH_LOST = 'shaker:auth-lost';
 let chain = Promise.resolve();
 export function enqueue(fn) {
   const p = chain.then(fn, fn);
@@ -60,6 +61,12 @@ export async function api(method, url, body, { keepalive = false } = {}) {
   if (!res.ok) {
     const e = new Error(data?.error || 'Erreur du serveur, réessaie dans un instant.');
     e.status = res.status;
+    // Session expirée ou supprimée : on revient à l'écran de connexion.
+    // (Un 401 sur /api/auth/… n'est qu'un mauvais mot de passe.)
+    if (res.status === 401 && !url.startsWith('/api/auth/')) {
+      e.authLost = true; // déjà signalé à l'utilisateur par l'écran de connexion
+      window.dispatchEvent(new Event(AUTH_LOST));
+    }
     throw e;
   }
   return data;

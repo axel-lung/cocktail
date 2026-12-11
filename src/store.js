@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_ACCENT, ING } from '../shared/catalog.js';
-import { api, enqueue, newId } from './lib.js';
+import { api, AUTH_LOST, enqueue, newId } from './lib.js';
 
 const DEFAULT_PREFS = { noAlc: false, barOnly: false, accent: DEFAULT_ACCENT };
-const EMPTY = { user: null, stock: [], favs: [], prefs: DEFAULT_PREFS, customIng: {}, recipes: [] };
+const EMPTY = { user: null, signup: false, stock: [], favs: [], prefs: DEFAULT_PREFS, customIng: {}, recipes: [] };
 
+// Sans compte connecté, le serveur ne renvoie que { user: null, signup }.
 function fromServer(d) {
+  if (!d.user) return { ...EMPTY, signup: Boolean(d.signup) };
   const customIng = Object.fromEntries((d.ingredients || []).map((i) => [i.id, [i.name, i.grp, i.color]]));
   const known = (id) => ING[id] || customIng[id];
   return {
@@ -21,6 +23,8 @@ function fromServer(d) {
 export function useStore(toast) {
   const [s, setS] = useState({ ...EMPTY, loaded: false, loadError: false });
   const ref = useRef(s);
+  // Erreur d'enregistrement : rien à dire si la session est perdue (déjà signalé).
+  const report = useCallback((e) => { if (!e.authLost) toast(e.message); }, [toast]);
   const update = useCallback((fn) => {
     setS((prev) => { const next = { ...prev, ...fn(prev) }; ref.current = next; return next; });
   }, []);
@@ -32,9 +36,8 @@ export function useStore(toast) {
       update(() => ({ ...fromServer(d), loaded: true, loadError: false }));
     } catch {
       update(() => ({ loaded: true, loadError: true }));
-      toast('Impossible de joindre le serveur. Tes changements ne seront pas enregistrés.');
     }
-  }, [update, toast]);
+  }, [update]);
   useEffect(() => { load(); }, [load]);
 
   // ----- synchro du bar, des favoris et des préférences (regroupée) -----
@@ -45,13 +48,26 @@ export function useStore(toast) {
     return enqueue(() => {
       const { stock, favs, prefs } = ref.current;
       return api('PUT', '/api/state', { stock, favs, prefs }, { keepalive });
-    }).catch((e) => toast(e.message));
-  }, [toast]);
+    }).catch(report);
+  }, [report]);
   const scheduleState = useCallback(() => {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => pushState(), 350);
   }, [pushState]);
   const flush = useCallback(() => (timer.current ? pushState() : Promise.resolve()), [pushState]);
+  // Session perdue (expirée, compte supprimé depuis un autre appareil…)
+  useEffect(() => {
+    const onLost = () => {
+      if (!ref.current.user) return;
+      clearTimeout(timer.current);
+      timer.current = null;
+      update((p) => ({ ...EMPTY, signup: p.signup }));
+      toast('Ta session a expiré : reconnecte-toi.');
+    };
+    window.addEventListener(AUTH_LOST, onLost);
+    return () => window.removeEventListener(AUTH_LOST, onLost);
+  }, [update, toast]);
+
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === 'hidden' && timer.current) pushState(true); };
     document.addEventListener('visibilitychange', onHide);
@@ -74,7 +90,7 @@ export function useStore(toast) {
         const id = newId('u');
         update((p) => ({ customIng: { ...p.customIng, [id]: [name, grp, color] }, stock: inStock ? [...p.stock, id] : p.stock }));
         enqueue(() => api('POST', '/api/ingredients', { id, name, grp, color })).catch((e) => {
-          toast(e.message);
+          report(e);
           update((p) => {
             const { [id]: _gone, ...rest } = p.customIng;
             return { customIng: rest, stock: p.stock.filter((x) => x !== id) };
@@ -93,7 +109,7 @@ export function useStore(toast) {
           const { [id]: _gone, ...rest } = p.customIng;
           return { customIng: rest, stock: p.stock.filter((x) => x !== id) };
         });
-        enqueue(() => api('DELETE', `/api/ingredients/${id}`)).catch((e) => toast(e.message));
+        enqueue(() => api('DELETE', `/api/ingredients/${id}`)).catch(report);
         return true;
       },
 
@@ -103,7 +119,7 @@ export function useStore(toast) {
         try {
           ({ recipe: saved } = await enqueue(() => api('PUT', `/api/recipes/${r.id}`, r)));
         } catch (e) {
-          toast(e.message);
+          report(e);
           throw e;
         }
         update((p) => ({ recipes: p.recipes.some((x) => x.id === saved.id) ? p.recipes.map((x) => (x.id === saved.id ? saved : x)) : [...p.recipes, saved] }));
@@ -111,7 +127,7 @@ export function useStore(toast) {
       },
       deleteRecipe: (id) => {
         update((p) => ({ recipes: p.recipes.filter((x) => x.id !== id), favs: p.favs.filter((x) => x !== id) }));
-        enqueue(() => api('DELETE', `/api/recipes/${id}`)).catch((e) => toast(e.message));
+        enqueue(() => api('DELETE', `/api/recipes/${id}`)).catch(report);
       },
 
       // ----- compte -----
@@ -123,7 +139,7 @@ export function useStore(toast) {
         return d;
       },
     };
-  }, [update, scheduleState, flush, toast]);
+  }, [update, scheduleState, flush, toast, report]);
 
   return { s, actions, reload: load };
 }

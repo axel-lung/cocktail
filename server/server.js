@@ -12,6 +12,8 @@ const PORT = Number(process.env.PORT) || 3000;
 const COOKIE = 'shaker_sid';
 const SESSION_DAYS = 365;
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
+// Code à donner pour créer un compte. Vide : inscriptions fermées.
+const INVITE_CODE = (process.env.INVITE_CODE || '').trim();
 
 const app = express();
 app.disable('x-powered-by');
@@ -110,28 +112,27 @@ app.use(wrap(async (req, res, next) => {
   next();
 }));
 
-// Les écritures créent un profil invité à la volée : pas d'inscription obligatoire.
-const ensureUser = wrap(async (req, res, next) => {
-  if (!req.user) {
-    const { rows } = await q('INSERT INTO users DEFAULT VALUES RETURNING *');
-    await createSession(req, res, rows[0].id);
-    req.user = rows[0];
-  }
+// Site privé : toutes les données exigent un compte connecté. Les anciens
+// profils invités (sans pseudo) ne donnent plus accès à rien, mais restent
+// en base jusqu'à ce qu'on crée un compte ou qu'on se connecte depuis ce navigateur.
+const hasAccount = (user) => Boolean(user?.username);
+const requireAccount = (req, res, next) => {
+  if (!hasAccount(req.user)) return next(new HttpError(401, 'Connecte-toi pour continuer.'));
   next();
-});
+};
+const sameSecret = (a, b) => crypto.timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
 
 app.use('/api', express.json({ limit: '64kb' }));
 
 // ---------- état ----------
 async function loadState(user, db = pool) {
-  if (!user) return { user: null, stock: [], favs: [], prefs: {}, ingredients: [], recipes: [] };
+  if (!hasAccount(user)) return { user: null, signup: Boolean(INVITE_CODE) };
   const [ings, recs] = await Promise.all([
     db.query('SELECT id, name, grp, color FROM ingredients WHERE user_id = $1 ORDER BY created_at', [user.id]),
     db.query('SELECT id, data FROM recipes WHERE user_id = $1 ORDER BY created_at', [user.id]),
   ]);
   return {
-    // Un invité (profil sans pseudo) n'est pas un compte : user reste null.
-    user: user.username ? { username: user.username } : null,
+    user: { username: user.username },
     stock: user.stock, favs: user.favs, prefs: user.prefs || {},
     ingredients: ings.rows,
     recipes: recs.rows.map((r) => ({ ...r.data, id: r.id })),
@@ -158,7 +159,7 @@ app.get('/api/me', wrap(async (req, res) => {
   res.set('Cache-Control', 'no-store').json(await loadState(req.user));
 }));
 
-app.put('/api/state', ensureUser, wrap(async (req, res) => {
+app.put('/api/state', requireAccount, wrap(async (req, res) => {
   const { stock, favs, prefs } = req.body || {};
   const sets = [];
   const vals = [req.user.id];
@@ -187,7 +188,7 @@ app.put('/api/state', ensureUser, wrap(async (req, res) => {
 }));
 
 // ---------- ingrédients maison ----------
-app.post('/api/ingredients', ensureUser, wrap(async (req, res) => {
+app.post('/api/ingredients', requireAccount, wrap(async (req, res) => {
   const { id, name: rawName, grp, color } = req.body || {};
   const name = clean(rawName, LIMITS.name);
   if (!isId(id) || ING[id]) fail(400, 'Identifiant invalide.');
@@ -204,7 +205,7 @@ app.post('/api/ingredients', ensureUser, wrap(async (req, res) => {
   res.status(201).json({ ok: true });
 }));
 
-app.delete('/api/ingredients/:id', ensureUser, wrap(async (req, res) => {
+app.delete('/api/ingredients/:id', requireAccount, wrap(async (req, res) => {
   const { id } = req.params;
   if (!isId(id)) fail(400, 'Identifiant invalide.');
   const used = await q(
@@ -221,7 +222,7 @@ app.delete('/api/ingredients/:id', ensureUser, wrap(async (req, res) => {
 }));
 
 // ---------- recettes maison ----------
-app.put('/api/recipes/:id', ensureUser, wrap(async (req, res) => {
+app.put('/api/recipes/:id', requireAccount, wrap(async (req, res) => {
   const { id } = req.params;
   if (!isId(id) || COCKTAILS.some((c) => c.id === id)) fail(400, 'Identifiant invalide.');
   const b = req.body || {};
@@ -260,7 +261,7 @@ app.put('/api/recipes/:id', ensureUser, wrap(async (req, res) => {
   res.json({ ok: true, recipe: { ...data, id } });
 }));
 
-app.delete('/api/recipes/:id', ensureUser, wrap(async (req, res) => {
+app.delete('/api/recipes/:id', requireAccount, wrap(async (req, res) => {
   const { id } = req.params;
   if (!isId(id)) fail(400, 'Identifiant invalide.');
   await tx(async (db) => {
@@ -279,15 +280,18 @@ function readCredentials(body) {
 
 app.post('/api/auth/register', wrap(async (req, res) => {
   const { username, password } = readCredentials(req.body);
+  const invite = typeof req.body?.invite === 'string' ? req.body.invite.trim() : '';
+  if (!INVITE_CODE) fail(403, 'Les inscriptions sont fermées.');
+  if (hasAccount(req.user)) fail(400, 'Tu es déjà connecté.');
+  if (tooMany('reg:' + req.ip, 20, 60 * 60_000)) fail(429, 'Trop de tentatives, réessaie plus tard.');
+  if (!sameSecret(invite, INVITE_CODE)) fail(403, 'Code d’invitation incorrect.');
   if (!/^[\p{L}\p{N}_.-]{3,24}$/u.test(username)) fail(400, 'Ton pseudo doit faire 3 à 24 caractères (lettres, chiffres, . _ -).');
   if (password.length < 8 || password.length > 200) fail(400, 'Ton mot de passe doit faire au moins 8 caractères.');
-  if (req.user?.username) fail(400, 'Tu es déjà connecté.');
-  if (tooMany('reg:' + req.ip, 20, 60 * 60_000)) fail(429, 'Trop de tentatives, réessaie plus tard.');
   const hash = await hashPassword(password);
   let user;
   try {
     if (req.user) {
-      // Le profil invité devient un compte : on garde tout ce qu'il contient.
+      // Un ancien profil invité devient un compte : on garde tout ce qu'il contient.
       ({ rows: [user] } = await q('UPDATE users SET username = $2, password_hash = $3, updated_at = now() WHERE id = $1 RETURNING *',
         [req.user.id, username, hash]));
     } else {
@@ -342,8 +346,8 @@ app.post('/api/auth/logout', wrap(async (req, res) => {
   res.json(await loadState(null));
 }));
 
-app.delete('/api/me', wrap(async (req, res) => {
-  if (req.user) await q('DELETE FROM users WHERE id = $1', [req.user.id]);
+app.delete('/api/me', requireAccount, wrap(async (req, res) => {
+  await q('DELETE FROM users WHERE id = $1', [req.user.id]);
   setCookie(req, res, '', 0);
   res.json(await loadState(null));
 }));
