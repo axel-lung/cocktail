@@ -12,8 +12,12 @@ const PORT = Number(process.env.PORT) || 3000;
 const COOKIE = 'shaker_sid';
 const SESSION_DAYS = 365;
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
-// Code à donner pour créer un compte. Vide : inscriptions fermées.
-const INVITE_CODE = (process.env.INVITE_CODE || '').trim();
+// Compte administrateur : pseudo fixe, mot de passe lu dans le .env (ADMIN_PASSWORD).
+const ADMIN_NAME = 'admin';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const ADMIN_MIN = 12;
+// Rôles que l'admin peut attribuer.
+const ROLES = ['manager', 'user'];
 
 const app = express();
 app.disable('x-powered-by');
@@ -112,36 +116,48 @@ app.use(wrap(async (req, res, next) => {
   next();
 }));
 
-// Site privé : toutes les données exigent un compte connecté. Les anciens
-// profils invités (sans pseudo) ne donnent plus accès à rien, mais restent
-// en base jusqu'à ce qu'on crée un compte ou qu'on se connecte depuis ce navigateur.
+// ---------- rôles ----------
+// Site privé : tout exige un compte connecté. Les anciens profils invités (sans
+// pseudo) ne donnent accès à rien ; leur bar et leurs favoris sont fusionnés dans
+// le compte auquel on se connecte depuis le même navigateur.
+//   admin   : gère les comptes, rien d'autre ;
+//   manager : gestionnaire, modifie les recettes et ingrédients maison (communs) ;
+//   user    : utilisateur, les consulte.
+// Gestionnaires et utilisateurs gardent chacun leur bar, leurs favoris et leurs réglages.
 const hasAccount = (user) => Boolean(user?.username);
-const requireAccount = (req, res, next) => {
+const allow = (roles, message) => (req, res, next) => {
   if (!hasAccount(req.user)) return next(new HttpError(401, 'Connecte-toi pour continuer.'));
+  if (!roles.includes(req.user.role)) return next(new HttpError(403, message));
   next();
 };
-const sameSecret = (a, b) => crypto.timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
+const appUser = allow(ROLES, 'Le compte administrateur sert uniquement à gérer les comptes.');
+const manager = allow(['manager'], 'Seuls les gestionnaires peuvent modifier les recettes et les ingrédients maison.');
+const admin = allow(['admin'], 'Réservé à l’administrateur.');
+
+const USERNAME_RE = /^[\p{L}\p{N}_.-]{3,24}$/u;
+const checkUsername = (u) => { if (!USERNAME_RE.test(u)) fail(400, 'Le pseudo doit faire 3 à 24 caractères (lettres, chiffres, . _ -).'); };
+const checkPassword = (pw) => { if (typeof pw !== 'string' || pw.length < 8 || pw.length > 200) fail(400, 'Le mot de passe doit faire au moins 8 caractères.'); };
 
 app.use('/api', express.json({ limit: '64kb' }));
 
 // ---------- état ----------
 async function loadState(user, db = pool) {
-  if (!hasAccount(user)) return { user: null, signup: Boolean(INVITE_CODE) };
+  if (!hasAccount(user)) return { user: null };
+  const me = { username: user.username, role: user.role };
+  if (user.role === 'admin') return { user: me };
   const [ings, recs] = await Promise.all([
-    db.query('SELECT id, name, grp, color FROM ingredients WHERE user_id = $1 ORDER BY created_at', [user.id]),
-    db.query('SELECT id, data FROM recipes WHERE user_id = $1 ORDER BY created_at', [user.id]),
+    db.query('SELECT id, name, grp, color FROM ingredients ORDER BY created_at'),
+    db.query('SELECT id, data FROM recipes ORDER BY created_at'),
   ]);
   return {
-    user: { username: user.username },
+    user: me,
     stock: user.stock, favs: user.favs, prefs: user.prefs || {},
     ingredients: ings.rows,
     recipes: recs.rows.map((r) => ({ ...r.data, id: r.id })),
   };
 }
-const customIngIds = async (userId) =>
-  new Set((await q('SELECT id FROM ingredients WHERE user_id = $1', [userId])).rows.map((r) => r.id));
-const recipeIds = async (userId) =>
-  new Set((await q('SELECT id FROM recipes WHERE user_id = $1', [userId])).rows.map((r) => r.id));
+const customIngIds = async () => new Set((await q('SELECT id FROM ingredients')).rows.map((r) => r.id));
+const recipeIds = async () => new Set((await q('SELECT id FROM recipes')).rows.map((r) => r.id));
 
 const uniqueIds = (list, valid) => {
   if (!Array.isArray(list)) fail(400, 'Liste invalide.');
@@ -159,17 +175,17 @@ app.get('/api/me', wrap(async (req, res) => {
   res.set('Cache-Control', 'no-store').json(await loadState(req.user));
 }));
 
-app.put('/api/state', requireAccount, wrap(async (req, res) => {
+app.put('/api/state', appUser, wrap(async (req, res) => {
   const { stock, favs, prefs } = req.body || {};
   const sets = [];
   const vals = [req.user.id];
   if (stock !== undefined) {
-    const mine = await customIngIds(req.user.id);
+    const mine = await customIngIds();
     vals.push(uniqueIds(stock, (id) => ING[id] || mine.has(id)));
     sets.push(`stock = $${vals.length}`);
   }
   if (favs !== undefined) {
-    const mine = await recipeIds(req.user.id);
+    const mine = await recipeIds();
     vals.push(uniqueIds(favs, (id) => COCKTAILS.some((c) => c.id === id) || mine.has(id)));
     sets.push(`favs = $${vals.length}`);
   }
@@ -188,41 +204,42 @@ app.put('/api/state', requireAccount, wrap(async (req, res) => {
 }));
 
 // ---------- ingrédients maison ----------
-app.post('/api/ingredients', requireAccount, wrap(async (req, res) => {
+app.post('/api/ingredients', manager, wrap(async (req, res) => {
   const { id, name: rawName, grp, color } = req.body || {};
   const name = clean(rawName, LIMITS.name);
   if (!isId(id) || ING[id]) fail(400, 'Identifiant invalide.');
   if (!name) fail(400, 'Donne un nom à ton ingrédient.');
   if (!GROUPS.includes(grp)) fail(400, 'Catégorie inconnue.');
   if (!NIC.includes(color)) fail(400, 'Couleur inconnue.');
-  const { rows } = await q('SELECT id, name FROM ingredients WHERE user_id = $1', [req.user.id]);
+  const { rows } = await q('SELECT id, name FROM ingredients');
   if (rows.some((r) => r.id === id)) return res.json({ ok: true }); // déjà créé (nouvel essai)
-  if (rows.length >= LIMITS.customIng) fail(400, 'Tu as atteint le nombre maximum d’ingrédients maison.');
+  if (rows.length >= LIMITS.customIng) fail(400, 'Le nombre maximum d’ingrédients maison est atteint.');
   const n = norm(name);
   if (Object.values(ING).some((x) => norm(x[0]) === n) || rows.some((r) => norm(r.name) === n)) fail(409, 'Cet ingrédient existe déjà.');
-  await q('INSERT INTO ingredients (user_id, id, name, grp, color) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING',
-    [req.user.id, id, name, grp, color]);
+  await q('INSERT INTO ingredients (id, name, grp, color) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
+    [id, name, grp, color]);
   res.status(201).json({ ok: true });
 }));
 
-app.delete('/api/ingredients/:id', requireAccount, wrap(async (req, res) => {
+app.delete('/api/ingredients/:id', manager, wrap(async (req, res) => {
   const { id } = req.params;
   if (!isId(id)) fail(400, 'Identifiant invalide.');
   const used = await q(
-    `SELECT data->>'name' AS name FROM recipes WHERE user_id = $1
-     AND EXISTS (SELECT 1 FROM jsonb_array_elements(data->'ing') e WHERE e->>0 = $2)`, [req.user.id, id]);
+    `SELECT data->>'name' AS name FROM recipes
+     WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(data->'ing') e WHERE e->>0 = $1)`, [id]);
   if (used.rows.length) {
     return res.status(409).json({ error: `Utilisé dans : ${used.rows.map((r) => r.name).join(', ')}.` });
   }
   await tx(async (db) => {
-    await db.query('DELETE FROM ingredients WHERE user_id = $1 AND id = $2', [req.user.id, id]);
-    await db.query('UPDATE users SET stock = array_remove(stock, $2), updated_at = now() WHERE id = $1', [req.user.id, id]);
+    await db.query('DELETE FROM ingredients WHERE id = $1', [id]);
+    // Retiré du bar de tout le monde
+    await db.query('UPDATE users SET stock = array_remove(stock, $1) WHERE $1 = ANY(stock)', [id]);
   });
   res.json({ ok: true });
 }));
 
 // ---------- recettes maison ----------
-app.put('/api/recipes/:id', requireAccount, wrap(async (req, res) => {
+app.put('/api/recipes/:id', manager, wrap(async (req, res) => {
   const { id } = req.params;
   if (!isId(id) || COCKTAILS.some((c) => c.id === id)) fail(400, 'Identifiant invalide.');
   const b = req.body || {};
@@ -232,7 +249,7 @@ app.put('/api/recipes/:id', requireAccount, wrap(async (req, res) => {
   if (!Number.isInteger(b.color) || b.color < 0 || b.color >= SW.length) fail(400, 'Couleur inconnue.');
   if (!TIMES.includes(b.time) || !LEVELS.includes(b.level)) fail(400, 'Temps ou difficulté invalide.');
   if (!Array.isArray(b.ing) || !b.ing.length || b.ing.length > LIMITS.ing) fail(400, 'Ajoute entre 1 et 30 ingrédients.');
-  const mine = await customIngIds(req.user.id);
+  const mine = await customIngIds();
   const ing = [];
   for (const row of b.ing) {
     if (!Array.isArray(row)) fail(400, 'Ingrédient invalide.');
@@ -250,23 +267,24 @@ app.put('/api/recipes/:id', requireAccount, wrap(async (req, res) => {
     name, desc: clean(b.desc, LIMITS.desc), glass: b.glass, color: b.color,
     time: b.time, level: b.level, ing, steps,
   };
-  const exists = await q('SELECT 1 FROM recipes WHERE user_id = $1 AND id = $2', [req.user.id, id]);
+  const exists = await q('SELECT 1 FROM recipes WHERE id = $1', [id]);
   if (!exists.rows.length) {
-    const { rows } = await q('SELECT count(*)::int AS n FROM recipes WHERE user_id = $1', [req.user.id]);
-    if (rows[0].n >= LIMITS.recipes) fail(400, 'Tu as atteint le nombre maximum de recettes.');
+    const { rows } = await q('SELECT count(*)::int AS n FROM recipes');
+    if (rows[0].n >= LIMITS.recipes) fail(400, 'Le nombre maximum de recettes maison est atteint.');
   }
-  await q(`INSERT INTO recipes (user_id, id, data) VALUES ($1, $2, $3)
-           ON CONFLICT (user_id, id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`,
-  [req.user.id, id, JSON.stringify(data)]);
+  await q(`INSERT INTO recipes (id, data) VALUES ($1, $2)
+           ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`,
+  [id, JSON.stringify(data)]);
   res.json({ ok: true, recipe: { ...data, id } });
 }));
 
-app.delete('/api/recipes/:id', requireAccount, wrap(async (req, res) => {
+app.delete('/api/recipes/:id', manager, wrap(async (req, res) => {
   const { id } = req.params;
   if (!isId(id)) fail(400, 'Identifiant invalide.');
   await tx(async (db) => {
-    await db.query('DELETE FROM recipes WHERE user_id = $1 AND id = $2', [req.user.id, id]);
-    await db.query('UPDATE users SET favs = array_remove(favs, $2), updated_at = now() WHERE id = $1', [req.user.id, id]);
+    await db.query('DELETE FROM recipes WHERE id = $1', [id]);
+    // Retirée des favoris de tout le monde
+    await db.query('UPDATE users SET favs = array_remove(favs, $1) WHERE $1 = ANY(favs)', [id]);
   });
   res.json({ ok: true });
 }));
@@ -277,33 +295,6 @@ function readCredentials(body) {
   const password = typeof body?.password === 'string' ? body.password : '';
   return { username, password };
 }
-
-app.post('/api/auth/register', wrap(async (req, res) => {
-  const { username, password } = readCredentials(req.body);
-  const invite = typeof req.body?.invite === 'string' ? req.body.invite.trim() : '';
-  if (!INVITE_CODE) fail(403, 'Les inscriptions sont fermées.');
-  if (hasAccount(req.user)) fail(400, 'Tu es déjà connecté.');
-  if (tooMany('reg:' + req.ip, 20, 60 * 60_000)) fail(429, 'Trop de tentatives, réessaie plus tard.');
-  if (!sameSecret(invite, INVITE_CODE)) fail(403, 'Code d’invitation incorrect.');
-  if (!/^[\p{L}\p{N}_.-]{3,24}$/u.test(username)) fail(400, 'Ton pseudo doit faire 3 à 24 caractères (lettres, chiffres, . _ -).');
-  if (password.length < 8 || password.length > 200) fail(400, 'Ton mot de passe doit faire au moins 8 caractères.');
-  const hash = await hashPassword(password);
-  let user;
-  try {
-    if (req.user) {
-      // Un ancien profil invité devient un compte : on garde tout ce qu'il contient.
-      ({ rows: [user] } = await q('UPDATE users SET username = $2, password_hash = $3, updated_at = now() WHERE id = $1 RETURNING *',
-        [req.user.id, username, hash]));
-    } else {
-      ({ rows: [user] } = await q('INSERT INTO users (username, password_hash) VALUES ($1, $2) RETURNING *', [username, hash]));
-      await createSession(req, res, user.id);
-    }
-  } catch (err) {
-    if (err.code === '23505') fail(409, 'Ce pseudo est déjà pris.');
-    throw err;
-  }
-  res.status(201).json(await loadState(user));
-}));
 
 app.post('/api/auth/login', wrap(async (req, res) => {
   const { username, password } = readCredentials(req.body);
@@ -316,8 +307,9 @@ app.post('/api/auth/login', wrap(async (req, res) => {
 
   const current = req.user;
   if (current && current.id === account.id) return res.json(await loadState(account));
-  if (current && !current.username) {
-    // On fusionne le bar de l'invité dans le compte, puis on supprime l'invité.
+  if (current && !current.username && account.role !== 'admin') {
+    // Ancien profil invité sur ce navigateur : son bar et ses favoris rejoignent
+    // le compte (ses recettes sont déjà communes), puis on le supprime.
     await tx(async (db) => {
       await db.query(
         `UPDATE users SET
@@ -325,10 +317,6 @@ app.post('/api/auth/login', wrap(async (req, res) => {
            favs  = favs  || ARRAY(SELECT x FROM unnest($3::text[]) x WHERE NOT x = ANY(favs)),
            updated_at = now()
          WHERE id = $1`, [account.id, current.stock, current.favs]);
-      await db.query(`INSERT INTO ingredients (user_id, id, name, grp, color, created_at)
-        SELECT $1, id, name, grp, color, created_at FROM ingredients WHERE user_id = $2 ON CONFLICT DO NOTHING`, [account.id, current.id]);
-      await db.query(`INSERT INTO recipes (user_id, id, data, created_at, updated_at)
-        SELECT $1, id, data, created_at, updated_at FROM recipes WHERE user_id = $2 ON CONFLICT DO NOTHING`, [account.id, current.id]);
       await db.query('DELETE FROM users WHERE id = $1', [current.id]);
     });
   } else if (current) {
@@ -346,10 +334,78 @@ app.post('/api/auth/logout', wrap(async (req, res) => {
   res.json(await loadState(null));
 }));
 
-app.delete('/api/me', requireAccount, wrap(async (req, res) => {
-  await q('DELETE FROM users WHERE id = $1', [req.user.id]);
-  setCookie(req, res, '', 0);
-  res.json(await loadState(null));
+// Changer son mot de passe (le mot de passe admin, lui, se change dans le .env).
+app.post('/api/me/password', appUser, wrap(async (req, res) => {
+  const { current, password } = req.body || {};
+  if (typeof current !== 'string' || !current) fail(400, 'Indique ton mot de passe actuel.');
+  checkPassword(password);
+  if (tooMany('pw:' + req.user.id, 10)) fail(429, 'Trop de tentatives, réessaie dans quelques minutes.');
+  if (!(await verifyPassword(current, req.user.password_hash))) fail(400, 'Mot de passe actuel incorrect.');
+  await tx(async (db) => {
+    await db.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [req.user.id, await hashPassword(password)]);
+    // On garde cet appareil connecté, on déconnecte les autres.
+    await db.query('DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2', [req.user.id, req.sessionHash]);
+  });
+  attempts.delete('pw:' + req.user.id);
+  res.json({ ok: true });
+}));
+
+// ---------- administration des comptes ----------
+const isUuid = (s) => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
+const checkRole = (r) => { if (!ROLES.includes(r)) fail(400, 'Rôle inconnu.'); };
+const accountOut = (u) => ({ id: u.id, username: u.username, role: u.role, created_at: u.created_at });
+async function findAccount(id) {
+  if (!isUuid(id)) fail(404, 'Compte introuvable.');
+  const { rows: [u] } = await q(`SELECT * FROM users WHERE id = $1 AND username IS NOT NULL`, [id]);
+  if (!u) fail(404, 'Compte introuvable.');
+  if (u.role === 'admin') fail(403, 'Le compte administrateur se règle dans le fichier .env du serveur.');
+  return u;
+}
+
+app.get('/api/admin/users', admin, wrap(async (req, res) => {
+  const { rows } = await q(`SELECT * FROM users WHERE username IS NOT NULL AND role <> 'admin' ORDER BY lower(username)`);
+  res.set('Cache-Control', 'no-store').json({ users: rows.map(accountOut) });
+}));
+
+app.post('/api/admin/users', admin, wrap(async (req, res) => {
+  const { username: raw, password, role } = req.body || {};
+  const username = typeof raw === 'string' ? raw.trim() : '';
+  checkUsername(username);
+  checkPassword(password);
+  checkRole(role);
+  try {
+    const { rows: [u] } = await q('INSERT INTO users (username, password_hash, role) VALUES ($1, $2, $3) RETURNING *',
+      [username, await hashPassword(password), role]);
+    res.status(201).json({ user: accountOut(u) });
+  } catch (err) {
+    if (err.code === '23505') fail(409, 'Ce pseudo est déjà pris.');
+    throw err;
+  }
+}));
+
+app.patch('/api/admin/users/:id', admin, wrap(async (req, res) => {
+  const u = await findAccount(req.params.id);
+  const { role, password } = req.body || {};
+  if (role === undefined && password === undefined) fail(400, 'Rien à modifier.');
+  if (role !== undefined) checkRole(role);
+  if (password !== undefined) checkPassword(password);
+  const updated = await tx(async (db) => {
+    if (role !== undefined) await db.query('UPDATE users SET role = $2, updated_at = now() WHERE id = $1', [u.id, role]);
+    if (password !== undefined) {
+      await db.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [u.id, await hashPassword(password)]);
+      // Nouveau mot de passe : la personne est déconnectée de tous ses appareils.
+      await db.query('DELETE FROM sessions WHERE user_id = $1', [u.id]);
+    }
+    return (await db.query('SELECT * FROM users WHERE id = $1', [u.id])).rows[0];
+  });
+  res.json({ user: accountOut(updated) });
+}));
+
+app.delete('/api/admin/users/:id', admin, wrap(async (req, res) => {
+  const u = await findAccount(req.params.id);
+  // Ses sessions, son bar et ses favoris partent avec lui ; les recettes communes restent.
+  await q('DELETE FROM users WHERE id = $1', [u.id]);
+  res.json({ ok: true });
 }));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Introuvable.' }));
@@ -389,6 +445,29 @@ async function cleanup() {
 }
 setTimeout(cleanup, 60_000).unref();
 setInterval(cleanup, 24 * 3600_000).unref();
+
+// ---------- compte administrateur (depuis le .env) ----------
+// Créé au premier démarrage ; si ADMIN_PASSWORD a changé, le nouveau mot de
+// passe remplace l'ancien et l'admin est déconnecté de tous ses appareils.
+async function syncAdmin() {
+  if (ADMIN_PASSWORD.length < ADMIN_MIN) {
+    console.error(`[web] ADMIN_PASSWORD manquant ou trop court dans le .env (${ADMIN_MIN} caractères minimum).`);
+    process.exit(1);
+  }
+  const { rows: [cur] } = await q('SELECT id, role, password_hash FROM users WHERE lower(username) = $1', [ADMIN_NAME]);
+  if (cur && cur.role === 'admin' && await verifyPassword(ADMIN_PASSWORD, cur.password_hash)) return;
+  const hash = await hashPassword(ADMIN_PASSWORD);
+  if (!cur) {
+    await q(`INSERT INTO users (username, password_hash, role) VALUES ($1, $2, 'admin')`, [ADMIN_NAME, hash]);
+  } else {
+    await tx(async (db) => {
+      await db.query(`UPDATE users SET role = 'admin', password_hash = $2, updated_at = now() WHERE id = $1`, [cur.id, hash]);
+      await db.query('DELETE FROM sessions WHERE user_id = $1', [cur.id]);
+    });
+  }
+  console.log(`[web] compte administrateur « ${ADMIN_NAME} » mis à jour depuis le .env`);
+}
+await syncAdmin();
 
 const server = app.listen(PORT, () => console.log(`[web] Shaker écoute sur le port ${PORT}`));
 for (const sig of ['SIGTERM', 'SIGINT']) {

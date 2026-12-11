@@ -4,7 +4,7 @@ import { Icon, IC, SearchField, Segmented, Switch, Thumb } from '../components.j
 import { norm, plural } from '../lib.js';
 
 export default function Bar({ ctx }) {
-  const { s, actions, I, stockSet, bar, ui, setUi, open, openIngSheet } = ctx;
+  const { s, actions, I, stockSet, bar, ui, setUi, open, openIngSheet, canEdit } = ctx;
   const [confirmClear, setConfirmClear] = useState(false);
   const readyCount = bar.ready.length;
   const stockCount = s.stock.length;
@@ -97,10 +97,12 @@ export default function Bar({ ctx }) {
                 </button>
               );
             })}
-            <button type="button" className="tile tile-new" onClick={() => openIngSheet({ from: 'bar', name: tiles.length === 0 ? bqRaw : '', onCreated: () => setUi({ barQ: '' }) })}>
-              <span className="tile-icon" style={{ background: '#fff' }}><Icon d={IC.plus} size={18} sw={2.8} /></span>
-              <span className="tile-name">{bqRaw && tiles.length === 0 ? `Créer « ${bqRaw} »` : 'Nouvel ingrédient'}</span>
-            </button>
+            {canEdit && (
+              <button type="button" className="tile tile-new" onClick={() => openIngSheet({ from: 'bar', name: tiles.length === 0 ? bqRaw : '', onCreated: () => setUi({ barQ: '' }) })}>
+                <span className="tile-icon" style={{ background: '#fff' }}><Icon d={IC.plus} size={18} sw={2.8} /></span>
+                <span className="tile-name">{bqRaw && tiles.length === 0 ? `Créer « ${bqRaw} »` : 'Nouvel ingrédient'}</span>
+              </button>
+            )}
           </div>
           {!tiles.length && <p className="empty" style={{ padding: 20 }}>Aucun ingrédient ne correspond.</p>}
 

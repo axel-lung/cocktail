@@ -14,7 +14,7 @@ const plusDisc = (
 );
 
 export default function Mine({ ctx }) {
-  const { s, actions, I, all, mine, favSet, ui, setUi, open, openIngSheet, openAccount } = ctx;
+  const { s, actions, I, all, mine, favSet, ui, setUi, open, openIngSheet, openAccount, canEdit } = ctx;
   const favs = s.favs.map((id) => all.find((c) => c.id === id)).filter(Boolean);
   const myIngs = Object.keys(s.customIng);
   const name = s.user?.username;
@@ -29,7 +29,7 @@ export default function Mine({ ctx }) {
       </div>
       <div className="up" style={{ animationDelay: '.05s' }}>
         <Segmented label="Mes cocktails" value={ui.favTab} onChange={(favTab) => setUi({ favTab })}
-          items={[['favs', `Favoris (${favs.length})`], ['mine', `Mes créations (${mine.length})`]]} />
+          items={[['favs', `Favoris (${favs.length})`], ['mine', `Recettes maison (${mine.length})`]]} />
       </div>
 
       {ui.favTab === 'favs' ? (
@@ -47,12 +47,14 @@ export default function Mine({ ctx }) {
         </>
       ) : (
         <>
-          <div className="grid2" style={{ gap: 10 }}>
-            <a style={dashed('#FFF3B0')} {...linkProps('/creer')}>{plusDisc}Nouvelle recette</a>
-            <button type="button" style={dashed('#E9E2FF')} onClick={() => openIngSheet({ from: 'mine' })}>{plusDisc}Nouvel ingrédient</button>
-          </div>
+          {canEdit && (
+            <div className="grid2" style={{ gap: 10 }}>
+              <a style={dashed('#FFF3B0')} {...linkProps('/creer')}>{plusDisc}Nouvelle recette</a>
+              <button type="button" style={dashed('#E9E2FF')} onClick={() => openIngSheet({ from: 'mine' })}>{plusDisc}Nouvel ingrédient</button>
+            </div>
+          )}
 
-          <h2 className="h2" style={{ fontSize: 20, marginTop: 4 }}>Mes recettes</h2>
+          <h2 className="h2" style={{ fontSize: 20, marginTop: 4 }}>Recettes maison</h2>
           {mine.map((c, i) => (
             <a key={c.id} className="list-row up" style={{ gap: 14, padding: '10px 14px 10px 10px', borderRadius: 24, background: c.bg, animationDelay: `${Math.min(i, 10) * 0.05}s` }} {...open(c)}>
               <span style={{ flex: 'none', width: 72, height: 80, display: 'block' }}><Glass c={c} bubbles={0} /></span>
@@ -63,9 +65,9 @@ export default function Mine({ ctx }) {
               <Icon d={IC.chevron} size={20} sw={2.4} />
             </a>
           ))}
-          {!mine.length && <p className="empty" style={{ padding: 18, borderRadius: 20 }}>Aucune recette perso pour l’instant.</p>}
+          {!mine.length && <p className="empty" style={{ padding: 18, borderRadius: 20 }}>Aucune recette maison pour l’instant.</p>}
 
-          <h2 className="h2" style={{ fontSize: 20, marginTop: 4 }}>Mes ingrédients</h2>
+          <h2 className="h2" style={{ fontSize: 20, marginTop: 4 }}>Ingrédients maison</h2>
           {myIngs.length ? (
             <ul className="row" style={{ flexWrap: 'wrap', listStyle: 'none', margin: 0, padding: 0 }}>
               {myIngs.map((id) => {
@@ -77,16 +79,20 @@ export default function Mine({ ctx }) {
                     </span>
                     {n}
                     <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)' }}>{grp}</span>
-                    <button type="button" aria-label={`Supprimer l’ingrédient ${n}`} onClick={() => actions.deleteIngredient(id)}
-                      style={{ width: 40, height: 40, border: 0, background: 'none', borderRadius: '50%', display: 'grid', placeItems: 'center' }}>
-                      <Icon d={IC.x} size={14} sw={2.6} />
-                    </button>
+                    {canEdit ? (
+                      <button type="button" aria-label={`Supprimer l’ingrédient ${n}`} onClick={() => actions.deleteIngredient(id)}
+                        style={{ width: 40, height: 40, border: 0, background: 'none', borderRadius: '50%', display: 'grid', placeItems: 'center' }}>
+                        <Icon d={IC.x} size={14} sw={2.6} />
+                      </button>
+                    ) : <span style={{ width: 12 }} />}
                   </li>
                 );
               })}
             </ul>
           ) : (
-            <p style={{ fontSize: 14, color: 'var(--muted)' }}>Crée un ingrédient pour l’utiliser dans ton bar et tes recettes.</p>
+            <p style={{ fontSize: 14, color: 'var(--muted)' }}>
+              {canEdit ? 'Crée un ingrédient pour l’utiliser dans les bars et les recettes.' : 'Aucun ingrédient maison pour l’instant.'}
+            </p>
           )}
         </>
       )}

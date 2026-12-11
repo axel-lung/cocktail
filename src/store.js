@@ -3,11 +3,13 @@ import { DEFAULT_ACCENT, ING } from '../shared/catalog.js';
 import { api, AUTH_LOST, enqueue, newId } from './lib.js';
 
 const DEFAULT_PREFS = { noAlc: false, barOnly: false, accent: DEFAULT_ACCENT };
-const EMPTY = { user: null, signup: false, stock: [], favs: [], prefs: DEFAULT_PREFS, customIng: {}, recipes: [] };
+const EMPTY = { user: null, stock: [], favs: [], prefs: DEFAULT_PREFS, customIng: {}, recipes: [] };
 
-// Sans compte connecté, le serveur ne renvoie que { user: null, signup }.
+// user : { username, role } avec role = 'admin' | 'manager' | 'user'.
+// Sans compte connecté le serveur ne renvoie que { user: null }, et pour l'admin
+// que { user } : il ne sert qu'à gérer les comptes.
 function fromServer(d) {
-  if (!d.user) return { ...EMPTY, signup: Boolean(d.signup) };
+  if (!d.user || d.user.role === 'admin') return { ...EMPTY, user: d.user || null };
   const customIng = Object.fromEntries((d.ingredients || []).map((i) => [i.id, [i.name, i.grp, i.color]]));
   const known = (id) => ING[id] || customIng[id];
   return {
@@ -61,7 +63,7 @@ export function useStore(toast) {
       if (!ref.current.user) return;
       clearTimeout(timer.current);
       timer.current = null;
-      update((p) => ({ ...EMPTY, signup: p.signup }));
+      update(() => EMPTY);
       toast('Ta session a expiré : reconnecte-toi.');
     };
     window.addEventListener(AUTH_LOST, onLost);
@@ -133,11 +135,11 @@ export function useStore(toast) {
       // ----- compte -----
       auth: async (kind, body) => {
         await flush();
-        const url = { register: '/api/auth/register', login: '/api/auth/login', logout: '/api/auth/logout', delete: '/api/me' }[kind];
-        const d = await enqueue(() => api(kind === 'delete' ? 'DELETE' : 'POST', url, body));
+        const d = await enqueue(() => api('POST', kind === 'login' ? '/api/auth/login' : '/api/auth/logout', body));
         update(() => fromServer(d));
         return d;
       },
+      changePassword: (current, password) => enqueue(() => api('POST', '/api/me/password', { current, password })),
     };
   }, [update, scheduleState, flush, toast, report]);
 

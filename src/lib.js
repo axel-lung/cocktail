@@ -10,6 +10,7 @@ export const fmt = (x) => {
   return String(r).replace('.', ',');
 };
 export const plural = (n, one, many = one + 's') => `${n} ${n > 1 ? many : one}`;
+export const ROLE_LABEL = { admin: 'Administrateur', manager: 'Gestionnaire', user: 'Utilisateur' };
 export const newId = (prefix) => prefix + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
 export function greeting() {
@@ -25,7 +26,7 @@ export function toCocktail(r, I) {
     id: r.id, name: r.name, cat: 'Création', glass: G[r.glass] ? r.glass : 'rocks',
     alc: ing.some((x) => I[x[0]][1] === 'Alcools'),
     drink: sw[0], bg: sw[1], garnish: '#7BD88F', time: r.time, level: r.level,
-    desc: r.desc || 'Ma recette maison.', ing,
+    desc: r.desc || 'Une recette maison.', ing,
     steps: r.steps && r.steps.length ? r.steps : GENERIC_STEPS,
     colorIdx: r.color, mine: true,
   };

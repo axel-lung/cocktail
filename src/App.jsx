@@ -11,6 +11,7 @@ import Shaker from './screens/Shaker.jsx';
 import Mine from './screens/Mine.jsx';
 import Editor from './screens/Editor.jsx';
 import Login, { Offline } from './screens/Login.jsx';
+import Admin from './screens/Admin.jsx';
 import IngredientSheet from './sheets/IngredientSheet.jsx';
 import AccountSheet from './sheets/AccountSheet.jsx';
 
@@ -21,7 +22,7 @@ const TABS = [
   ['shaker', 'Shaker', 'M9 2h6v3H9zM7 5h10l-1 4H8zM8 9h8l-1.5 12a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1z'],
   ['favs', 'Favoris', 'M12 20s-7-4.4-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.6-9 9-9 9z'],
 ];
-const TITLES = { home: 'Shaker — cocktails à la maison', recipes: 'Recettes', bar: 'Mon bar', shaker: 'Shaker surprise', favs: 'Mes cocktails', create: 'Ma recette', notfound: 'Page introuvable' };
+const TITLES = { home: 'Shaker — cocktails à la maison', recipes: 'Recettes', bar: 'Mon bar', shaker: 'Shaker surprise', favs: 'Mes cocktails', create: 'Recette maison', notfound: 'Page introuvable' };
 
 export default function App() {
   // ----- toasts -----
@@ -76,11 +77,13 @@ export default function App() {
 
   const detailCocktail = route.screen === 'detail' ? all.find((c) => c.id === route.id) : null;
   const signedIn = Boolean(s.user);
+  const role = s.user?.role;
   useEffect(() => {
     if (!signedIn) { document.title = 'Connexion — Shaker'; return; }
+    if (role === 'admin') { document.title = 'Administration — Shaker'; return; }
     const t = route.screen === 'detail' ? (detailCocktail ? detailCocktail.name : 'Recette introuvable') : TITLES[route.screen];
     document.title = route.screen === 'home' ? t : `${t} — Shaker`;
-  }, [route.screen, detailCocktail, signedIn]);
+  }, [route.screen, detailCocktail, signedIn, role]);
   // Déconnexion : on ferme la feuille éventuellement ouverte.
   useEffect(() => { if (!signedIn) setSheet(null); }, [signedIn]);
 
@@ -99,8 +102,11 @@ export default function App() {
   );
   if (s.loadError) return <><Offline onRetry={reload} />{toasts}</>;
 
-  const ctx = { s, actions, I, all, mine, ok, stockSet, favSet, bar, ui, setUi, open, navKey, openIngSheet, openAccount, toast };
+  // Seuls les gestionnaires modifient les recettes et ingrédients maison (communs à tous).
+  const canEdit = role === 'manager';
+  const ctx = { s, actions, I, all, mine, ok, stockSet, favSet, bar, ui, setUi, open, navKey, openIngSheet, openAccount, toast, canEdit };
   if (!signedIn) return <><Login ctx={ctx} />{toasts}</>;
+  if (role === 'admin') return <><Admin ctx={ctx} />{toasts}</>;
 
   let screen;
   switch (route.screen) {
@@ -110,7 +116,16 @@ export default function App() {
     case 'bar': screen = <Bar ctx={ctx} />; break;
     case 'shaker': screen = <Shaker ctx={ctx} />; break;
     case 'favs': screen = <Mine ctx={ctx} />; break;
-    case 'create': screen = <Editor key={route.id || loc.state.base || 'new'} ctx={ctx} editId={route.id} baseId={loc.state.base} />; break;
+    case 'create':
+      screen = canEdit
+        ? <Editor key={route.id || loc.state.base || 'new'} ctx={ctx} editId={route.id} baseId={loc.state.base} />
+        : (
+          <div className="page">
+            <h1 className="title">Réservé aux gestionnaires</h1>
+            <p className="empty">Ton compte permet de consulter les recettes, pas de les modifier. <a {...linkProps('/recettes')}>Voir les recettes</a></p>
+          </div>
+        );
+      break;
     default:
       screen = (
         <div className="page">

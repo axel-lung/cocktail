@@ -9,7 +9,7 @@ export default function Recipes({ ctx }) {
     .filter(ok)
     .filter((c) => ui.cat === 'Tous' || c.cat === ui.cat)
     .filter((c) => !qn || norm(c.name).includes(qn) || c.ing.some((x) => norm(I[x[0]][0]).includes(qn)));
-  const chips = [['Tous', 'Tous'], ...CATS.map(([k]) => [k, k]), ...(mine.length ? [['Création', 'Mes créations']] : [])];
+  const chips = [['Tous', 'Tous'], ...CATS.map(([k]) => [k, k]), ...(mine.length ? [['Création', 'Maison']] : [])];
 
   return (
     <div className="page">

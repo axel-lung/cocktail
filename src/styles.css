@@ -260,8 +260,14 @@ a.ccard-main, a.mini-card, a.list-row, a.list-row-main { color: inherit; text-de
   padding: 40px 20px calc(40px + var(--safe-b));
   display: flex; flex-direction: column; justify-content: center; gap: 20px;
 }
+/* Administration : page seule, sans barre de navigation */
+.admin {
+  max-width: 600px; margin: 0 auto; min-height: 100vh; min-height: 100dvh;
+  padding: 28px 20px calc(40px + var(--safe-b));
+  display: flex; flex-direction: column; gap: 18px;
+}
 /* Pas de barre de navigation ici : le toast se cale en bas de l'écran. */
-.gate ~ [role="status"] .toast { bottom: calc(16px + var(--safe-b)); }
+:is(.gate, .admin) ~ [role="status"] .toast { bottom: calc(16px + var(--safe-b)); }
 .lime { flex: none; border-radius: 50%; background: #FFF3B0; border: 2.5px solid var(--ink); display: grid; place-items: center; }
 .brand { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; font-size: 20px; letter-spacing: -.02em; }
 .avatar { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--ink); background: #fff; display: grid; place-items: center; font-family: var(--display); font-weight: 800; font-size: 18px; }

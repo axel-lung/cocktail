@@ -42,8 +42,8 @@ services:
     environment:
       <<: *db-env
       PORT: "3000"
-      # Code demandé pour créer un compte ; vide = inscriptions fermées.
-      INVITE_CODE: ${INVITE_CODE:-}
+      # Mot de passe du compte « admin » (gestion des comptes)
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD manquant dans .env}
       # Traefik est le seul proxy devant le site : on lui fait confiance pour
       # l'IP du client et le HTTPS (cookies « Secure »).
       TRUST_PROXY: "1"

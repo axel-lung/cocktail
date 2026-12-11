@@ -69,7 +69,7 @@ export default function Editor({ ctx, editId, baseId }) {
       <div className="page">
         <button type="button" className="icon-btn" aria-label="Retour" onClick={() => goBack('/favoris')}><Icon d={IC.back} size={22} sw={2.4} /></button>
         <h1 className="title">Recette introuvable</h1>
-        <p className="empty">Cette recette n’existe pas ou plus, ou elle ne t’appartient pas. <a {...linkProps('/creer')}>Créer une nouvelle recette</a></p>
+        <p className="empty">Cette recette n’existe pas ou plus. <a {...linkProps('/creer')}>Créer une nouvelle recette</a></p>
       </div>
     );
   }
@@ -110,7 +110,7 @@ export default function Editor({ ctx, editId, baseId }) {
       return;
     }
     setUi({ favTab: 'mine' });
-    toast(editId ? 'Modifications enregistrées.' : `« ${r.name} » ajoutée à tes créations !`);
+    toast(editId ? 'Modifications enregistrées.' : `« ${r.name} » ajoutée aux recettes maison !`);
     if (editId && history.state?.back && (history.state?.idx || 0) > 0) history.back();
     else navigate(`/recettes/${id}`, { replace: true, state: { from: 'favs' } });
   };

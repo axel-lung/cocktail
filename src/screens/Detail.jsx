@@ -3,7 +3,7 @@ import { FavButton, Glass, Icon, IC } from '../components.jsx';
 import { fmt, goBack, linkProps, navigate } from '../lib.js';
 
 export default function Detail({ ctx, c }) {
-  const { actions, I, stockSet, favSet, setUi, toast } = ctx;
+  const { actions, I, stockSet, favSet, setUi, toast, canEdit } = ctx;
   const [n, setN] = useState(1);
   const [confirmDel, setConfirmDel] = useState(false);
 
@@ -60,7 +60,7 @@ export default function Detail({ ctx, c }) {
             <span className="tag" style={{ background: '#FFF3B0' }}>{c.time}</span>
             <span className="tag" style={{ background: '#DCEFFF' }}>{c.level}</span>
             <span className="tag" style={{ background: '#E9E2FF' }}>{c.alc ? 'Avec alcool' : 'Sans alcool'}</span>
-            {c.mine && <span className="tag" style={{ background: '#FFE0E8' }}>Ma recette</span>}
+            {c.mine && <span className="tag" style={{ background: '#FFE0E8' }}>Recette maison</span>}
           </div>
         </div>
 
@@ -107,7 +107,9 @@ export default function Detail({ ctx, c }) {
           </ol>
         </section>
 
-        {c.mine ? (
+        {!canEdit ? (
+          <button type="button" className="btn" style={{ marginBottom: 8 }} onClick={share}>Partager</button>
+        ) : c.mine ? (
           <div className="grid2" style={{ gap: 8, paddingBottom: 8 }}>
             <a className="btn" {...linkProps(`/creer/${c.id}`, { state: { back: true } })}><Icon d={IC.pencil} size={18} />Modifier</a>
             <button type="button" className={`btn btn-danger${confirmDel ? ' armed' : ''}`} onClick={remove} onBlur={() => setConfirmDel(false)}>

@@ -48,6 +48,34 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    id: 2,
+    name: 'rôles, recettes et ingrédients maison communs',
+    sql: `
+      -- admin : gère les comptes (créé au démarrage depuis ADMIN_PASSWORD) ;
+      -- manager (gestionnaire) : modifie recettes et ingrédients maison ;
+      -- user (utilisateur) : les consulte. Chacun garde son bar, ses favoris, ses réglages.
+      ALTER TABLE users ADD COLUMN role text NOT NULL DEFAULT 'user'
+        CHECK (role IN ('admin', 'manager', 'user'));
+      -- Les comptes existants pouvaient tout modifier : ils deviennent gestionnaires.
+      UPDATE users SET role = 'manager' WHERE username IS NOT NULL;
+
+      -- Recettes et ingrédients maison n'appartiennent plus à un compte : on
+      -- regroupe ceux de tout le monde. Les identifiants sont aléatoires ; en
+      -- cas de doublon, on garde le plus ancien.
+      DELETE FROM recipes a USING recipes b
+        WHERE a.id = b.id AND (a.created_at, a.user_id::text) > (b.created_at, b.user_id::text);
+      ALTER TABLE recipes DROP CONSTRAINT recipes_pkey;
+      ALTER TABLE recipes DROP COLUMN user_id;
+      ALTER TABLE recipes ADD PRIMARY KEY (id);
+
+      DELETE FROM ingredients a USING ingredients b
+        WHERE a.id = b.id AND (a.created_at, a.user_id::text) > (b.created_at, b.user_id::text);
+      ALTER TABLE ingredients DROP CONSTRAINT ingredients_pkey;
+      ALTER TABLE ingredients DROP COLUMN user_id;
+      ALTER TABLE ingredients ADD PRIMARY KEY (id);
+    `,
+  },
 ];
 
 async function main() {

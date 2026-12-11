@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ACCENTS } from '../../shared/catalog.js';
 import { Icon, IC, Sheet } from '../components.jsx';
+import { ROLE_LABEL } from '../lib.js';
 
 function AccentPicker({ value, onChange }) {
   return (
@@ -15,30 +16,75 @@ function AccentPicker({ value, onChange }) {
   );
 }
 
+const ROLE_HINT = {
+  manager: 'Tu peux ajouter, modifier et supprimer les recettes et ingrédients maison, visibles par tous.',
+  user: 'Tu consultes les recettes. Ton bar, tes favoris et tes réglages sont à toi.',
+};
+
+function PasswordForm({ actions, toast, onDone }) {
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!current) return setError('Indique ton mot de passe actuel.');
+    if (next.length < 8) return setError('Le nouveau mot de passe doit faire au moins 8 caractères.');
+    setBusy(true);
+    setError('');
+    try {
+      await actions.changePassword(current, next);
+      toast('Mot de passe changé. Tes autres appareils sont déconnectés.');
+      onDone();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+    return undefined;
+  };
+  return (
+    <form className="col" style={{ gap: 12 }} onSubmit={submit} noValidate>
+      <label className="field">Mot de passe actuel
+        <input className="input" type={show ? 'text' : 'password'} value={current} onChange={(e) => setCurrent(e.target.value)}
+          autoComplete="current-password" maxLength={200} required />
+      </label>
+      <label className="field">Nouveau mot de passe
+        <input className="input" type={show ? 'text' : 'password'} value={next} onChange={(e) => setNext(e.target.value)}
+          autoComplete="new-password" maxLength={200} required aria-describedby="new-pw-hint" />
+      </label>
+      <div className="row-between" style={{ marginTop: -6 }}>
+        <span id="new-pw-hint" className="small muted">8 caractères minimum.</span>
+        <button type="button" className="link-btn" aria-pressed={show} onClick={() => setShow(!show)}>{show ? 'Masquer' : 'Afficher'}</button>
+      </div>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <div className="grid2" style={{ gap: 8 }}>
+        <button type="button" className="btn" onClick={onDone}>Annuler</button>
+        <button type="submit" className="btn btn-dark" disabled={busy}>{busy ? 'Un instant…' : 'Enregistrer'}</button>
+      </div>
+    </form>
+  );
+}
+
 export default function AccountSheet({ ctx, onClose }) {
   const { s, actions, toast } = ctx;
   const user = s.user;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [confirm, setConfirm] = useState(false);
+  const [editPw, setEditPw] = useState(false);
 
-  // Après déconnexion ou suppression, App affiche l'écran de connexion.
-  const run = async (kind, message) => {
+  // Après déconnexion, App affiche l'écran de connexion.
+  const logout = async () => {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
-      await actions.auth(kind);
-      toast(message);
+      await actions.auth('logout');
+      toast('Tu es déconnecté.');
     } catch (e) {
       setError(e.message);
       setBusy(false);
     }
-  };
-
-  const remove = () => {
-    if (!confirm) { setConfirm(true); return; }
-    run('delete', 'Ton compte a été supprimé.');
   };
 
   return (
@@ -49,18 +95,21 @@ export default function AccountSheet({ ctx, onClose }) {
       </div>
       <div className="row" style={{ gap: 12 }}>
         <span className="avatar" aria-hidden="true" style={{ background: 'var(--accent)' }}>{user.username[0].toUpperCase()}</span>
-        <p style={{ fontSize: 15 }}>Connecté en tant que <strong>{user.username}</strong></p>
+        <p style={{ fontSize: 15 }}><strong>{user.username}</strong><br /><span className="muted">{ROLE_LABEL[user.role]}</span></p>
       </div>
-      <p className="notice">Ton bar, tes favoris et tes créations sont enregistrés sur ton compte : connecte-toi sur un autre appareil pour les retrouver.</p>
+      <p className="notice">{ROLE_HINT[user.role]} Connecte-toi sur un autre appareil pour tout retrouver.</p>
       <AccentPicker value={s.prefs.accent} onChange={(v) => actions.setPref('accent', v)} />
-      {error && <p className="error-text" role="alert">{error}</p>}
-      <div className="grid2" style={{ gap: 8 }}>
-        <button type="button" className="btn" disabled={busy} onClick={() => run('logout', 'Tu es déconnecté.')}>Se déconnecter</button>
-        <button type="button" className={`btn btn-danger${confirm ? ' armed' : ''}`} disabled={busy} onClick={remove} onBlur={() => setConfirm(false)}>
-          {confirm ? 'Confirmer' : 'Supprimer mon compte'}
-        </button>
-      </div>
-      {confirm && <p className="small" style={{ color: 'var(--danger)', fontWeight: 600 }}>Ton compte, ton bar, tes favoris et tes recettes seront définitivement effacés.</p>}
+      {editPw ? (
+        <PasswordForm actions={actions} toast={toast} onDone={() => setEditPw(false)} />
+      ) : (
+        <>
+          {error && <p className="error-text" role="alert">{error}</p>}
+          <div className="grid2" style={{ gap: 8 }}>
+            <button type="button" className="btn" onClick={() => setEditPw(true)}>Changer de mot de passe</button>
+            <button type="button" className="btn" disabled={busy} onClick={logout}>Se déconnecter</button>
+          </div>
+        </>
+      )}
     </Sheet>
   );
 }

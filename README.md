@@ -1,6 +1,6 @@
 # Shaker — cocktail.alng.fr
 
-Application web de cocktails (mobile d'abord) : recettes, « Mon bar » (ce que je peux préparer avec ce que j'ai), shaker surprise, favoris, recettes et ingrédients maison. Site privé : il faut un compte pour l'utiliser, et les données sont enregistrées en base pour être retrouvées sur tous les appareils.
+Application web de cocktails (mobile d'abord) : recettes, « Mon bar » (ce que je peux préparer avec ce que j'ai), shaker surprise, favoris, recettes et ingrédients maison. Site privé : il faut un compte, créé par l'administrateur, et les données sont enregistrées en base pour être retrouvées sur tous les appareils.
 
 - **Front** : React 18 + Vite (dossier `src/`), polices auto-hébergées (`public/fonts/`).
 - **API** : Node 22 + Express (dossier `server/`), base **PostgreSQL 16**.
@@ -15,14 +15,15 @@ Prérequis (les mêmes que pour mounty) : Docker Engine 25+ avec Compose v2, et 
    ```sh
    rsync -av --exclude node_modules --exclude dist ./ serveur:/srv/cocktail/
    ```
-3. **Crée le `.env`** à partir de l'exemple, avec un mot de passe de base et un code d'invitation aléatoires :
+3. **Crée le `.env`** à partir de l'exemple, avec un mot de passe de base et un mot de passe admin aléatoires :
    ```sh
    cd /srv/cocktail
    cp .env.example .env
    sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
-   sed -i "s/^INVITE_CODE=.*/INVITE_CODE=$(openssl rand -hex 8)/" .env
-   grep INVITE_CODE .env    # le code à saisir pour créer ton compte
+   sed -i "s/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD=$(openssl rand -hex 16)/" .env
+   grep ADMIN_PASSWORD .env    # le mot de passe du compte « admin »
    ```
+   Tu peux aussi mettre ton propre mot de passe admin (12 caractères minimum, sans `$`).
 4. **Lance** :
    ```sh
    docker compose up -d --build
@@ -55,15 +56,25 @@ docker exec cocktail-db pg_dump -U cocktail -Fc cocktail > cocktail-$(date +%F).
 docker exec -i cocktail-db pg_restore -U cocktail -d cocktail --clean --if-exists < cocktail-AAAA-MM-JJ.dump
 ```
 
-## Comptes et données
+## Comptes, rôles et données
 
-- **Site privé** : sans être connecté, on ne voit que l'écran de connexion, et l'API refuse toute lecture ou écriture de données (`401`).
-- **Créer un compte** (pseudo + mot de passe) demande le code d'invitation `INVITE_CODE` du `.env`. Sans code dans le `.env`, l'onglet « Créer un compte » disparaît et les inscriptions sont fermées. Après avoir changé le code, relance avec `docker compose up -d`.
-- **Sur chaque téléphone**, connecte-toi une fois avec ton pseudo et ton mot de passe : la session dure un an (prolongée à chaque visite) dans un cookie `HttpOnly`. Bar, favoris, préférences, recettes et ingrédients maison sont en base et identiques sur tous les appareils.
-- **Anciens profils invités** (créés avant que le site devienne privé) : ils ne donnent plus accès à rien, mais leurs données restent rattachées au navigateur. Créer un compte depuis ce navigateur les conserve ; s'y connecter à un compte existant les fusionne dans le compte.
-- Mots de passe hachés avec scrypt ; sessions stockées en base (jeton haché) ; tentatives de connexion et d'inscription limitées.
+- **Site privé** : sans être connecté, on ne voit que l'écran de connexion, et l'API refuse toute lecture ou écriture (`401`). Pas d'inscription libre.
+- **Trois rôles** :
+
+  | Rôle | Peut faire |
+  | --- | --- |
+  | **Administrateur** (`admin`) | Créer les comptes, changer leur rôle, redéfinir leur mot de passe, les supprimer. Ne voit que la page d'administration. |
+  | **Gestionnaire** | Tout consulter ; ajouter, modifier et supprimer les recettes et ingrédients maison. |
+  | **Utilisateur** | Tout consulter, sans modifier les recettes ni les ingrédients maison. |
+
+  Gestionnaires et utilisateurs ont chacun **leur bar, leurs favoris et leurs réglages** (couleur, sans alcool), qu'ils modifient librement. Les **recettes et ingrédients maison sont communs** à tout le site.
+- **Compte admin** : pseudo `admin`, mot de passe `ADMIN_PASSWORD` du `.env`, appliqué à chaque démarrage. Pour le changer : modifie le `.env` puis `docker compose up -d` ; l'admin est alors déconnecté de tous ses appareils. Le site refuse de démarrer sans `ADMIN_PASSWORD` (12 caractères minimum).
+- **Sur chaque téléphone**, on se connecte une fois avec son pseudo et son mot de passe : la session dure un an (prolongée à chaque visite) dans un cookie `HttpOnly`.
+- **Mot de passe** : chacun peut changer le sien depuis « Mon compte » (ses autres appareils sont déconnectés). Si l'admin le redéfinit, la personne est déconnectée partout.
+- Supprimer un compte efface son bar, ses favoris et ses réglages ; les recettes maison restent. Supprimer une recette ou un ingrédient maison le retire des favoris et des bars de tout le monde.
+- **Passage aux rôles** (migration 2) : les comptes existants deviennent gestionnaires, et les recettes et ingrédients maison de tous les profils (comptes et anciens invités) sont regroupés dans le carnet commun. Les anciens profils invités ne donnent accès à rien ; leur bar et leurs favoris rejoignent le compte auquel on se connecte depuis le même navigateur.
+- Mots de passe hachés avec scrypt ; sessions stockées en base (jeton haché) ; tentatives de connexion limitées.
 - Ménage automatique quotidien : sessions expirées, et profils invités sans session.
-- Depuis la feuille « Mon compte » : couleur de l'app, déconnexion, suppression du compte.
 
 ## Développement local
 
@@ -72,6 +83,7 @@ Il faut un Postgres accessible (variables standard `PGHOST`, `PGUSER`, `PGPASSWO
 ```sh
 npm install
 export DATABASE_URL=postgres://cocktail:motdepasse@localhost:5432/cocktail
+export ADMIN_PASSWORD=un-mot-de-passe-admin
 npm run migrate
 npm run dev:api   # API sur http://localhost:3000
 npm run dev       # site sur http://localhost:5173 (les appels /api sont relayés vers :3000)

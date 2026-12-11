@@ -3,7 +3,7 @@ import { Glass, Icon, IC, Lime, ShakerArt, Switch } from '../components.jsx';
 import { greeting, linkProps, navigate, plural } from '../lib.js';
 
 export default function Home({ ctx }) {
-  const { s, actions, I, all, ok, bar, setUi, open, openIngSheet, openAccount } = ctx;
+  const { s, actions, I, all, ok, bar, setUi, open, openIngSheet, openAccount, canEdit } = ctx;
   const name = s.user?.username;
   const stockCount = s.stock.length;
   const readyCount = bar.ready.length;
@@ -58,14 +58,16 @@ export default function Home({ ctx }) {
         )}
       </section>
 
-      <section className="panel up" style={{ animationDelay: '.12s', background: '#FFF3B0', padding: 20 }}>
-        <h2 className="h2-lg">Ton carnet</h2>
-        <p style={{ fontSize: 15, color: '#5C5330', lineHeight: 1.4 }}>Invente tes recettes et ajoute tes propres ingrédients.</p>
-        <div className="grid2" style={{ gap: 8 }}>
-          <a className="btn btn-dark" style={{ fontSize: 14, padding: '0 10px' }} {...linkProps('/creer')}>Nouvelle recette</a>
-          <button type="button" className="btn" style={{ fontSize: 14, padding: '0 10px' }} onClick={() => openIngSheet({ from: 'home' })}>Nouvel ingrédient</button>
-        </div>
-      </section>
+      {canEdit && (
+        <section className="panel up" style={{ animationDelay: '.12s', background: '#FFF3B0', padding: 20 }}>
+          <h2 className="h2-lg">Le carnet maison</h2>
+          <p style={{ fontSize: 15, color: '#5C5330', lineHeight: 1.4 }}>Ajoute des recettes et des ingrédients maison : tout le monde les verra.</p>
+          <div className="grid2" style={{ gap: 8 }}>
+            <a className="btn btn-dark" style={{ fontSize: 14, padding: '0 10px' }} {...linkProps('/creer')}>Nouvelle recette</a>
+            <button type="button" className="btn" style={{ fontSize: 14, padding: '0 10px' }} onClick={() => openIngSheet({ from: 'home' })}>Nouvel ingrédient</button>
+          </div>
+        </section>
+      )}
 
       <div className="up" style={{ animationDelay: '.15s' }}>
         <Switch checked={s.prefs.noAlc} onChange={(v) => actions.setPref('noAlc', v)}>Mode sans alcool</Switch>
