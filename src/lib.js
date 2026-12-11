@@ -10,7 +10,6 @@ export const fmt = (x) => {
   return String(r).replace('.', ',');
 };
 export const plural = (n, one, many = one + 's') => `${n} ${n > 1 ? many : one}`;
-export const ROLE_LABEL = { admin: 'Administrateur', manager: 'Gestionnaire', user: 'Utilisateur' };
 export const newId = (prefix) => prefix + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
 export function greeting() {
@@ -62,10 +61,10 @@ export async function api(method, url, body, { keepalive = false } = {}) {
   if (!res.ok) {
     const e = new Error(data?.error || 'Erreur du serveur, réessaie dans un instant.');
     e.status = res.status;
-    // Session expirée ou supprimée : on revient à l'écran de connexion.
+    // Session expirée ou supprimée : on redevient simple visiteur.
     // (Un 401 sur /api/auth/… n'est qu'un mauvais mot de passe.)
     if (res.status === 401 && !url.startsWith('/api/auth/')) {
-      e.authLost = true; // déjà signalé à l'utilisateur par l'écran de connexion
+      e.authLost = true; // déjà signalé à l'utilisateur
       window.dispatchEvent(new Event(AUTH_LOST));
     }
     throw e;
@@ -75,7 +74,7 @@ export async function api(method, url, body, { keepalive = false } = {}) {
 
 // ---------- routes ----------
 export const NAV_KEYS = ['home', 'recipes', 'bar', 'shaker', 'favs'];
-export const PATHS = { home: '/', recipes: '/recettes', bar: '/bar', shaker: '/shaker', favs: '/favoris', create: '/creer' };
+export const PATHS = { home: '/', recipes: '/recettes', bar: '/bar', shaker: '/shaker', favs: '/favoris', create: '/creer', login: '/connexion' };
 
 export function parseRoute(pathname) {
   const p = pathname.replace(/\/+$/, '') || '/';
@@ -86,6 +85,7 @@ export function parseRoute(pathname) {
   if (p === '/bar') return { screen: 'bar' };
   if (p === '/shaker') return { screen: 'shaker' };
   if (p === '/favoris') return { screen: 'favs' };
+  if (p === '/connexion') return { screen: 'login' };
   if (p === '/creer') return { screen: 'create' };
   if ((m = p.match(/^\/creer\/([A-Za-z0-9_-]{1,40})$/))) return { screen: 'create', id: m[1] };
   return { screen: 'notfound' };

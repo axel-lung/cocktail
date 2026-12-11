@@ -256,10 +256,11 @@ a.ccard-main, a.mini-card, a.list-row, a.list-row-main { color: inherit; text-de
 }
 .splash { min-height: 100dvh; display: grid; place-items: center; }
 .gate {
-  max-width: 440px; margin: 0 auto; min-height: 100vh; min-height: 100dvh;
+  position: relative; max-width: 440px; margin: 0 auto; min-height: 100vh; min-height: 100dvh;
   padding: 40px 20px calc(40px + var(--safe-b));
   display: flex; flex-direction: column; justify-content: center; gap: 20px;
 }
+.gate-back { position: absolute; top: calc(20px + env(safe-area-inset-top, 0px)); left: 20px; }
 /* Administration : page seule, sans barre de navigation */
 .admin {
   max-width: 600px; margin: 0 auto; min-height: 100vh; min-height: 100dvh;

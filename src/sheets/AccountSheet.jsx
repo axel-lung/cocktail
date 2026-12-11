@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ACCENTS } from '../../shared/catalog.js';
 import { Icon, IC, Sheet } from '../components.jsx';
-import { ROLE_LABEL } from '../lib.js';
+import { linkProps, PATHS } from '../lib.js';
 
 function AccentPicker({ value, onChange }) {
   return (
@@ -15,11 +15,6 @@ function AccentPicker({ value, onChange }) {
     </fieldset>
   );
 }
-
-const ROLE_HINT = {
-  manager: 'Tu peux ajouter, modifier et supprimer les recettes et ingrédients maison, visibles par tous.',
-  user: 'Tu consultes les recettes. Ton bar, tes favoris et tes réglages sont à toi.',
-};
 
 function PasswordForm({ actions, toast, onDone }) {
   const [current, setCurrent] = useState('');
@@ -73,7 +68,7 @@ export default function AccountSheet({ ctx, onClose }) {
   const [error, setError] = useState('');
   const [editPw, setEditPw] = useState(false);
 
-  // Après déconnexion, App affiche l'écran de connexion.
+  // Après déconnexion, App ferme cette feuille et on redevient visiteur.
   const logout = async () => {
     if (busy) return;
     setBusy(true);
@@ -87,18 +82,38 @@ export default function AccountSheet({ ctx, onClose }) {
     }
   };
 
+  const header = (
+    <div className="row-between">
+      <h2 id="account-title" className="h2-lg">{user ? 'Mon compte' : 'Réglages'}</h2>
+      <button type="button" className="icon-btn" aria-label="Fermer" onClick={onClose}><Icon d={IC.x} size={20} sw={2.6} /></button>
+    </div>
+  );
+  const accent = <AccentPicker value={s.prefs.accent} onChange={(v) => actions.setPref('accent', v)} />;
+
+  if (!user) {
+    const login = linkProps(PATHS.login);
+    return (
+      <Sheet onClose={onClose} labelledBy="account-title">
+        {header}
+        <p className="notice">Ton bar, tes favoris et tes réglages sont gardés dans ce navigateur, sans compte.</p>
+        {accent}
+        <a className="btn" {...login} onClick={(e) => { login.onClick(e); onClose(); }}>Connexion gestionnaire</a>
+      </Sheet>
+    );
+  }
+
   return (
     <Sheet onClose={onClose} labelledBy="account-title">
-      <div className="row-between">
-        <h2 id="account-title" className="h2-lg">Mon compte</h2>
-        <button type="button" className="icon-btn" aria-label="Fermer" onClick={onClose}><Icon d={IC.x} size={20} sw={2.6} /></button>
-      </div>
+      {header}
       <div className="row" style={{ gap: 12 }}>
         <span className="avatar" aria-hidden="true" style={{ background: 'var(--accent)' }}>{user.username[0].toUpperCase()}</span>
-        <p style={{ fontSize: 15 }}><strong>{user.username}</strong><br /><span className="muted">{ROLE_LABEL[user.role]}</span></p>
+        <p style={{ fontSize: 15 }}><strong>{user.username}</strong><br /><span className="muted">Gestionnaire</span></p>
       </div>
-      <p className="notice">{ROLE_HINT[user.role]} Connecte-toi sur un autre appareil pour tout retrouver.</p>
-      <AccentPicker value={s.prefs.accent} onChange={(v) => actions.setPref('accent', v)} />
+      <p className="notice">
+        Tu peux ajouter, modifier et supprimer les recettes et ingrédients maison, visibles par tous.
+        Connecte-toi sur un autre appareil pour retrouver ton bar et tes favoris.
+      </p>
+      {accent}
       {editPw ? (
         <PasswordForm actions={actions} toast={toast} onDone={() => setEditPw(false)} />
       ) : (

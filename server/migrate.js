@@ -76,6 +76,19 @@ const MIGRATIONS = [
       ALTER TABLE ingredients ADD PRIMARY KEY (id);
     `,
   },
+  {
+    id: 3,
+    name: 'lecture sans compte, tous les comptes gestionnaires',
+    sql: `
+      -- On consulte désormais le site sans se connecter : le rôle « user » disparaît
+      -- et ses comptes deviennent gestionnaires. Les anciens profils invités (sans
+      -- pseudo) changent aussi de valeur, mais l'API ne leur donne aucun droit.
+      ALTER TABLE users DROP CONSTRAINT users_role_check;
+      UPDATE users SET role = 'manager' WHERE role = 'user';
+      ALTER TABLE users ALTER COLUMN role SET DEFAULT 'manager';
+      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'manager'));
+    `,
+  },
 ];
 
 async function main() {

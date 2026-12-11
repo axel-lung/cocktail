@@ -1,13 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Lime, Segmented } from '../components.jsx';
-import { api, ROLE_LABEL } from '../lib.js';
+import { Lime } from '../components.jsx';
+import { api } from '../lib.js';
 
 // Le compte admin ne sert qu'à gérer les comptes : il ne voit que cet écran.
-const ROLE_ITEMS = [['manager', ROLE_LABEL.manager], ['user', ROLE_LABEL.user]];
-const ROLE_HINT = {
-  manager: 'Ajoute, modifie et supprime les recettes et ingrédients maison.',
-  user: 'Consulte les recettes ; garde son bar, ses favoris et ses réglages.',
-};
+// Tous les comptes créés ici sont des gestionnaires.
 const USERNAME_RE = /^[\p{L}\p{N}_.-]{3,24}$/u;
 
 function PasswordField({ id, value, onChange, label = 'Mot de passe' }) {
@@ -28,7 +24,6 @@ function PasswordField({ id, value, onChange, label = 'Mot de passe' }) {
 function NewAccount({ onCreated, toast }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState('user');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -40,9 +35,9 @@ function NewAccount({ onCreated, toast }) {
     setBusy(true);
     setError('');
     try {
-      const { user } = await api('POST', '/api/admin/users', { username: u, password, role });
+      const { user } = await api('POST', '/api/admin/users', { username: u, password });
       onCreated(user);
-      toast(`Compte « ${user.username} » créé (${ROLE_LABEL[user.role].toLowerCase()}).`);
+      toast(`Compte « ${user.username} » créé.`);
       setUsername('');
       setPassword('');
     } catch (err) {
@@ -54,18 +49,16 @@ function NewAccount({ onCreated, toast }) {
 
   return (
     <section className="panel up" style={{ animationDelay: '.05s', background: '#E9E2FF' }} aria-labelledby="new-title">
-      <h2 id="new-title" className="h2-lg">Nouveau compte</h2>
+      <h2 id="new-title" className="h2-lg">Nouveau gestionnaire</h2>
+      <p style={{ fontSize: 15, color: 'var(--muted2)', lineHeight: 1.4 }}>
+        Il pourra ajouter, modifier et supprimer les recettes et ingrédients maison. Pour consulter le site, pas besoin de compte.
+      </p>
       <form className="col" style={{ gap: 12 }} onSubmit={submit} noValidate>
         <label className="field">Pseudo
           <input className="input" type="text" value={username} onChange={(e) => setUsername(e.target.value)}
             autoComplete="off" autoCapitalize="none" spellCheck="false" maxLength={24} required />
         </label>
         <PasswordField id="new-pw" value={password} onChange={setPassword} />
-        <div className="col" style={{ gap: 6 }}>
-          <span className="field">Rôle</span>
-          <Segmented label="Rôle" value={role} onChange={setRole} items={ROLE_ITEMS} />
-          <span className="small" style={{ color: 'var(--muted2)' }}>{ROLE_HINT[role]}</span>
-        </div>
         {error && <p className="error-text" role="alert">{error}</p>}
         <button type="submit" className="btn btn-dark" disabled={busy} style={{ minHeight: 52 }}>{busy ? 'Un instant…' : 'Créer le compte'}</button>
       </form>
@@ -73,7 +66,7 @@ function NewAccount({ onCreated, toast }) {
   );
 }
 
-function AccountRow({ u, onChanged, onRemoved, toast }) {
+function AccountRow({ u, onRemoved, toast }) {
   const [mode, setMode] = useState(null); // null | 'pw' | 'del'
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -90,11 +83,6 @@ function AccountRow({ u, onChanged, onRemoved, toast }) {
     }
     setBusy(false);
   };
-  const setRole = (role) => role !== u.role && call(async () => {
-    const { user } = await api('PATCH', `/api/admin/users/${u.id}`, { role });
-    onChanged(user);
-    toast(`${user.username} est maintenant ${ROLE_LABEL[user.role].toLowerCase()}.`);
-  });
   const savePassword = (e) => {
     e.preventDefault();
     if (password.length < 8) return setError('Le mot de passe doit faire au moins 8 caractères.');
@@ -114,13 +102,12 @@ function AccountRow({ u, onChanged, onRemoved, toast }) {
   return (
     <li className="col" style={{ gap: 12, padding: 16, borderRadius: 24, background: '#fff', border: '2px solid var(--line)' }}>
       <div className="row" style={{ gap: 12 }}>
-        <span className="avatar" aria-hidden="true" style={{ background: u.role === 'manager' ? 'var(--accent)' : '#fff', flex: 'none' }}>{u.username[0].toUpperCase()}</span>
+        <span className="avatar" aria-hidden="true" style={{ background: 'var(--accent)', flex: 'none' }}>{u.username[0].toUpperCase()}</span>
         <span className="col" style={{ gap: 2, minWidth: 0 }}>
           <strong style={{ fontSize: 17, overflowWrap: 'anywhere' }}>{u.username}</strong>
           <span className="small muted">Créé le {new Date(u.created_at).toLocaleDateString('fr-FR')}</span>
         </span>
       </div>
-      <Segmented label={`Rôle de ${u.username}`} value={u.role} onChange={setRole} items={ROLE_ITEMS} />
       {mode === 'pw' && (
         <form className="col" style={{ gap: 10 }} onSubmit={savePassword} noValidate>
           <PasswordField id={`pw-${u.id}`} value={password} onChange={setPassword} label={`Nouveau mot de passe de ${u.username}`} />
@@ -181,7 +168,6 @@ export default function Admin({ ctx }) {
     }
   };
   const byName = (a, b) => a.username.localeCompare(b.username, 'fr', { sensitivity: 'base' });
-  const managers = users ? users.filter((u) => u.role === 'manager').length : 0;
 
   return (
     <main id="contenu" className="admin">
@@ -197,10 +183,7 @@ export default function Admin({ ctx }) {
       <NewAccount toast={toast} onCreated={(u) => setUsers((list) => [...(list || []), u].sort(byName))} />
 
       <section className="col up" style={{ gap: 12, animationDelay: '.1s' }} aria-labelledby="list-title">
-        <div className="row-baseline">
-          <h2 id="list-title" className="h2-lg">Comptes{users ? ` (${users.length})` : ''}</h2>
-          {users && users.length > 0 && <span className="small muted">{managers} gestionnaire{managers > 1 ? 's' : ''}</span>}
-        </div>
+        <h2 id="list-title" className="h2-lg">Gestionnaires{users ? ` (${users.length})` : ''}</h2>
         {loadError && (
           <div className="col" style={{ gap: 8 }}>
             <p className="error-text" role="alert">{loadError}</p>
@@ -213,7 +196,6 @@ export default function Admin({ ctx }) {
           <ul className="col" style={{ gap: 10, listStyle: 'none', margin: 0, padding: 0 }}>
             {users.map((u) => (
               <AccountRow key={u.id} u={u} toast={toast}
-                onChanged={(nu) => setUsers((list) => list.map((x) => (x.id === nu.id ? nu : x)))}
                 onRemoved={(id) => setUsers((list) => list.filter((x) => x.id !== id))} />
             ))}
           </ul>

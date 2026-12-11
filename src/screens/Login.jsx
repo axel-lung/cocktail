@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Lime } from '../components.jsx';
+import { Icon, IC, Lime } from '../components.jsx';
+import { goBack } from '../lib.js';
 
-// Le site est privé : tant qu'on n'est pas connecté, on ne voit que cet écran.
-// Les comptes sont créés par l'administrateur.
+// Réservé aux gestionnaires (et à l'admin) : le reste du site se consulte sans compte.
+// Une fois connecté, App ramène à la page précédente.
 export default function Login({ ctx }) {
   const { actions, toast } = ctx;
   const [username, setUsername] = useState('');
@@ -30,10 +31,11 @@ export default function Login({ ctx }) {
 
   return (
     <main id="contenu" className="gate">
+      <button type="button" className="icon-btn gate-back" aria-label="Retour" onClick={() => goBack('/')}><Icon d={IC.back} size={22} sw={2.4} /></button>
       <div className="col up" style={{ gap: 14, alignItems: 'center', textAlign: 'center' }}>
         <Lime size={64} className="" />
-        <h1 className="title">Shaker</h1>
-        <p className="muted" style={{ fontSize: 15 }}>Connecte-toi pour retrouver les recettes, ton bar et tes favoris.</p>
+        <h1 className="title">Espace gestionnaires</h1>
+        <p className="muted" style={{ fontSize: 15 }}>Connecte-toi pour ajouter et modifier les recettes et ingrédients maison.</p>
       </div>
 
       <form className="col up" style={{ gap: 12, animationDelay: '.05s' }} onSubmit={submit} noValidate>
@@ -54,7 +56,7 @@ export default function Login({ ctx }) {
           {busy ? 'Un instant…' : 'Se connecter'}
         </button>
       </form>
-      <p className="small muted up" style={{ textAlign: 'center', animationDelay: '.1s' }}>Pas de compte ? Demande-le à l’administrateur du site.</p>
+      <p className="small muted up" style={{ textAlign: 'center', animationDelay: '.1s' }}>Pas besoin de compte pour consulter le site. Pour devenir gestionnaire, demande à l’administrateur.</p>
     </main>
   );
 }

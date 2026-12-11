@@ -1,6 +1,6 @@
 # Shaker — cocktail.alng.fr
 
-Application web de cocktails (mobile d'abord) : recettes, « Mon bar » (ce que je peux préparer avec ce que j'ai), shaker surprise, favoris, recettes et ingrédients maison. Site privé : il faut un compte, créé par l'administrateur, et les données sont enregistrées en base pour être retrouvées sur tous les appareils.
+Application web de cocktails (mobile d'abord) : recettes, « Mon bar » (ce que je peux préparer avec ce que j'ai), shaker surprise, favoris, recettes et ingrédients maison. Tout se consulte sans compte, en lecture seule ; les comptes, créés par l'administrateur, sont ceux des gestionnaires qui tiennent le carnet de recettes.
 
 - **Front** : React 18 + Vite (dossier `src/`), polices auto-hébergées (`public/fonts/`).
 - **API** : Node 22 + Express (dossier `server/`), base **PostgreSQL 16**.
@@ -58,21 +58,26 @@ docker exec -i cocktail-db pg_restore -U cocktail -d cocktail --clean --if-exist
 
 ## Comptes, rôles et données
 
-- **Site privé** : sans être connecté, on ne voit que l'écran de connexion, et l'API refuse toute lecture ou écriture (`401`). Pas d'inscription libre.
-- **Trois rôles** :
+- **Site public en lecture seule** : sans être connecté, on voit tout, recettes et ingrédients maison compris, mais l'API refuse toute écriture (`401`). Pas d'inscription libre.
 
-  | Rôle | Peut faire |
+  | Qui | Peut faire |
   | --- | --- |
-  | **Administrateur** (`admin`) | Créer les comptes, changer leur rôle, redéfinir leur mot de passe, les supprimer. Ne voit que la page d'administration. |
-  | **Gestionnaire** | Tout consulter ; ajouter, modifier et supprimer les recettes et ingrédients maison. |
-  | **Utilisateur** | Tout consulter, sans modifier les recettes ni les ingrédients maison. |
+  | **Visiteur** (sans compte) | Tout consulter. Son bar, ses favoris et ses réglages restent dans son navigateur. |
+  | **Gestionnaire** (tous les comptes) | En plus : ajouter, modifier et supprimer les recettes et ingrédients maison. Son bar, ses favoris et ses réglages sont enregistrés en base et le suivent sur tous ses appareils. |
+  | **Administrateur** (`admin`) | Créer les comptes, redéfinir leur mot de passe, les supprimer. Ne voit que la page d'administration. |
 
-  Gestionnaires et utilisateurs ont chacun **leur bar, leurs favoris et leurs réglages** (couleur, sans alcool), qu'ils modifient librement. Les **recettes et ingrédients maison sont communs** à tout le site.
+  Les **recettes et ingrédients maison sont communs** à tout le site.
+- **Se connecter** : page `/connexion`, accessible depuis le bouton rond en haut de l'accueil. Le bar et les favoris du visiteur ne sont pas mélangés à ceux du compte : on les retrouve en se déconnectant.
 - **Compte admin** : pseudo `admin`, mot de passe `ADMIN_PASSWORD` du `.env`, appliqué à chaque démarrage. Pour le changer : modifie le `.env` puis `docker compose up -d` ; l'admin est alors déconnecté de tous ses appareils. Le site refuse de démarrer sans `ADMIN_PASSWORD` (12 caractères minimum).
-- **Sur chaque téléphone**, on se connecte une fois avec son pseudo et son mot de passe : la session dure un an (prolongée à chaque visite) dans un cookie `HttpOnly`.
-- **Mot de passe** : chacun peut changer le sien depuis « Mon compte » (ses autres appareils sont déconnectés). Si l'admin le redéfinit, la personne est déconnectée partout.
-- Supprimer un compte efface son bar, ses favoris et ses réglages ; les recettes maison restent. Supprimer une recette ou un ingrédient maison le retire des favoris et des bars de tout le monde.
-- **Passage aux rôles** (migration 2) : les comptes existants deviennent gestionnaires, et les recettes et ingrédients maison de tous les profils (comptes et anciens invités) sont regroupés dans le carnet commun. Les anciens profils invités ne donnent accès à rien ; leur bar et leurs favoris rejoignent le compte auquel on se connecte depuis le même navigateur.
+- **Sur chaque téléphone**, un gestionnaire se connecte une fois avec son pseudo et son mot de passe : la session dure un an (prolongée à chaque visite) dans un cookie `HttpOnly`.
+- **Mot de passe** : chaque gestionnaire peut changer le sien depuis « Mon compte » (ses autres appareils sont déconnectés). Si l'admin le redéfinit, la personne est déconnectée partout.
+- Supprimer un compte efface son bar, ses favoris et ses réglages ; les recettes maison restent. Supprimer une recette ou un ingrédient maison le retire des favoris et des bars de tous les comptes.
+- **Passage aux rôles** (migration 2) : les comptes existants deviennent gestionnaires, et les recettes et ingrédients maison de tous les profils (comptes et anciens invités) sont regroupés dans le carnet commun. Les anciens profils invités n'ont aucun droit de plus qu'un visiteur ; leur bar et leurs favoris rejoignent le compte auquel on se connecte depuis le même navigateur.
+- **Fin du rôle « utilisateur »** (migration 3) : les comptes qui l'avaient **deviennent gestionnaires**. Pour lister ceux qui vont gagner ce droit, avant la mise à jour :
+  ```sh
+  docker exec cocktail-db psql -U cocktail -d cocktail -c "SELECT username FROM users WHERE role = 'user' AND username IS NOT NULL"
+  ```
+  Supprime depuis la page d'administration ceux qui n'ont pas à modifier les recettes : ils pourront toujours consulter le site sans compte.
 - Mots de passe hachés avec scrypt ; sessions stockées en base (jeton haché) ; tentatives de connexion limitées.
 - Ménage automatique quotidien : sessions expirées, et profils invités sans session.
 

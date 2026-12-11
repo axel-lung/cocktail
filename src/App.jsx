@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { COCKTAILS, ING } from '../shared/catalog.js';
-import { linkProps, NAV_KEYS, parseRoute, PATHS, toCocktail, useLocation } from './lib.js';
+import { goBack, linkProps, NAV_KEYS, parseRoute, PATHS, toCocktail, useLocation } from './lib.js';
 import { useStore } from './store.js';
 import { Icon, Lime } from './components.jsx';
 import Home from './screens/Home.jsx';
@@ -22,7 +22,7 @@ const TABS = [
   ['shaker', 'Shaker', 'M9 2h6v3H9zM7 5h10l-1 4H8zM8 9h8l-1.5 12a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1z'],
   ['favs', 'Favoris', 'M12 20s-7-4.4-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.6-9 9-9 9z'],
 ];
-const TITLES = { home: 'Shaker — cocktails à la maison', recipes: 'Recettes', bar: 'Mon bar', shaker: 'Shaker surprise', favs: 'Mes cocktails', create: 'Recette maison', notfound: 'Page introuvable' };
+const TITLES = { home: 'Shaker — cocktails à la maison', recipes: 'Recettes', bar: 'Mon bar', shaker: 'Shaker surprise', favs: 'Mes cocktails', create: 'Recette maison', login: 'Connexion', notfound: 'Page introuvable' };
 
 export default function App() {
   // ----- toasts -----
@@ -79,13 +79,14 @@ export default function App() {
   const signedIn = Boolean(s.user);
   const role = s.user?.role;
   useEffect(() => {
-    if (!signedIn) { document.title = 'Connexion — Shaker'; return; }
     if (role === 'admin') { document.title = 'Administration — Shaker'; return; }
     const t = route.screen === 'detail' ? (detailCocktail ? detailCocktail.name : 'Recette introuvable') : TITLES[route.screen];
     document.title = route.screen === 'home' ? t : `${t} — Shaker`;
-  }, [route.screen, detailCocktail, signedIn, role]);
-  // Déconnexion : on ferme la feuille éventuellement ouverte.
-  useEffect(() => { if (!signedIn) setSheet(null); }, [signedIn]);
+  }, [route.screen, detailCocktail, role]);
+  // Connexion ou déconnexion : on ferme la feuille éventuellement ouverte.
+  useEffect(() => { setSheet(null); }, [signedIn]);
+  // Une fois connecté, on quitte l'écran de connexion pour la page d'où l'on venait.
+  useEffect(() => { if (signedIn && route.screen === 'login') goBack('/'); }, [signedIn, route.screen]);
 
   const openIngSheet = useCallback((opts = {}) => setSheet({ type: 'ing', ...opts }), []);
   const openAccount = useCallback(() => setSheet({ type: 'account' }), []);
@@ -102,11 +103,12 @@ export default function App() {
   );
   if (s.loadError) return <><Offline onRetry={reload} />{toasts}</>;
 
-  // Seuls les gestionnaires modifient les recettes et ingrédients maison (communs à tous).
+  // Sans compte on consulte ; seuls les gestionnaires modifient les recettes et
+  // ingrédients maison (communs à tous).
   const canEdit = role === 'manager';
   const ctx = { s, actions, I, all, mine, ok, stockSet, favSet, bar, ui, setUi, open, navKey, openIngSheet, openAccount, toast, canEdit };
-  if (!signedIn) return <><Login ctx={ctx} />{toasts}</>;
   if (role === 'admin') return <><Admin ctx={ctx} />{toasts}</>;
+  if (route.screen === 'login') return <><Login ctx={ctx} />{toasts}</>;
 
   let screen;
   switch (route.screen) {
@@ -122,7 +124,7 @@ export default function App() {
         : (
           <div className="page">
             <h1 className="title">Réservé aux gestionnaires</h1>
-            <p className="empty">Ton compte permet de consulter les recettes, pas de les modifier. <a {...linkProps('/recettes')}>Voir les recettes</a></p>
+            <p className="empty">Il faut un compte pour ajouter ou modifier des recettes. <a {...linkProps(PATHS.login)}>Se connecter</a></p>
           </div>
         );
       break;

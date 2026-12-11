@@ -5,21 +5,33 @@ import { api, AUTH_LOST, enqueue, newId } from './lib.js';
 const DEFAULT_PREFS = { noAlc: false, barOnly: false, accent: DEFAULT_ACCENT };
 const EMPTY = { user: null, stock: [], favs: [], prefs: DEFAULT_PREFS, customIng: {}, recipes: [] };
 
-// user : { username, role } avec role = 'admin' | 'manager' | 'user'.
-// Sans compte connecté le serveur ne renvoie que { user: null }, et pour l'admin
-// que { user } : il ne sert qu'à gérer les comptes.
+// Visiteur (sans compte) : son bar, ses favoris et ses réglages restent dans ce navigateur.
+const VISITOR_KEY = 'shaker:visitor';
+function readVisitor() {
+  try {
+    const { stock, favs, prefs } = JSON.parse(localStorage.getItem(VISITOR_KEY)) || {};
+    const ids = (l) => (Array.isArray(l) ? l.filter((x) => typeof x === 'string') : []);
+    return { stock: ids(stock), favs: ids(favs), prefs };
+  } catch {
+    return {}; // stockage bloqué ou illisible : on repart de zéro
+  }
+}
+function saveVisitor({ stock, favs, prefs }) {
+  try { localStorage.setItem(VISITOR_KEY, JSON.stringify({ stock, favs, prefs })); } catch { /* stockage bloqué ou plein */ }
+}
+
+const personal = ({ stock, favs, prefs }, customIng) => ({
+  stock: (stock || []).filter((id) => ING[id] || customIng[id]),
+  favs: favs || [],
+  prefs: { ...DEFAULT_PREFS, ...(prefs || {}) },
+});
+
+// user : null (visiteur) ou { username, role } avec role = 'admin' | 'manager'.
+// Pour l'admin le serveur ne renvoie que { user } : il ne sert qu'à gérer les comptes.
 function fromServer(d) {
-  if (!d.user || d.user.role === 'admin') return { ...EMPTY, user: d.user || null };
+  if (d.user?.role === 'admin') return { ...EMPTY, user: d.user };
   const customIng = Object.fromEntries((d.ingredients || []).map((i) => [i.id, [i.name, i.grp, i.color]]));
-  const known = (id) => ING[id] || customIng[id];
-  return {
-    user: d.user,
-    stock: (d.stock || []).filter(known),
-    favs: d.favs || [],
-    prefs: { ...DEFAULT_PREFS, ...(d.prefs || {}) },
-    customIng,
-    recipes: d.recipes || [],
-  };
+  return { user: d.user, ...personal(d.user ? d : readVisitor(), customIng), customIng, recipes: d.recipes || [] };
 }
 
 export function useStore(toast) {
@@ -42,11 +54,16 @@ export function useStore(toast) {
   }, [update]);
   useEffect(() => { load(); }, [load]);
 
-  // ----- synchro du bar, des favoris et des préférences (regroupée) -----
+  // ----- enregistrement du bar, des favoris et des préférences (regroupé) -----
+  // Sur le serveur pour un gestionnaire, dans le navigateur pour un visiteur.
   const timer = useRef(null);
   const pushState = useCallback((keepalive = false) => {
     clearTimeout(timer.current);
     timer.current = null;
+    if (!ref.current.user) {
+      saveVisitor(ref.current);
+      return Promise.resolve();
+    }
     return enqueue(() => {
       const { stock, favs, prefs } = ref.current;
       return api('PUT', '/api/state', { stock, favs, prefs }, { keepalive });
@@ -57,18 +74,20 @@ export function useStore(toast) {
     timer.current = setTimeout(() => pushState(), 350);
   }, [pushState]);
   const flush = useCallback(() => (timer.current ? pushState() : Promise.resolve()), [pushState]);
-  // Session perdue (expirée, compte supprimé depuis un autre appareil…)
+  // Session perdue (expirée, compte supprimé depuis un autre appareil…) : on
+  // redevient visiteur, et on recharge les recettes (l'admin ne les avait pas).
   useEffect(() => {
     const onLost = () => {
       if (!ref.current.user) return;
       clearTimeout(timer.current);
       timer.current = null;
-      update(() => EMPTY);
+      update((p) => ({ user: null, ...personal(readVisitor(), p.customIng) }));
       toast('Ta session a expiré : reconnecte-toi.');
+      load();
     };
     window.addEventListener(AUTH_LOST, onLost);
     return () => window.removeEventListener(AUTH_LOST, onLost);
-  }, [update, toast]);
+  }, [update, toast, load]);
 
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === 'hidden' && timer.current) pushState(true); };

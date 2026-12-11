@@ -16,8 +16,6 @@ const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist
 const ADMIN_NAME = 'admin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const ADMIN_MIN = 12;
-// Rôles que l'admin peut attribuer.
-const ROLES = ['manager', 'user'];
 
 const app = express();
 app.disable('x-powered-by');
@@ -117,22 +115,22 @@ app.use(wrap(async (req, res, next) => {
 }));
 
 // ---------- rôles ----------
-// Site privé : tout exige un compte connecté. Les anciens profils invités (sans
-// pseudo) ne donnent accès à rien ; leur bar et leurs favoris sont fusionnés dans
-// le compte auquel on se connecte depuis le même navigateur.
+// Site public en lecture seule : sans compte on consulte tout, mais on n'écrit rien
+// sur le serveur (le bar et les favoris d'un visiteur restent dans son navigateur).
 //   admin   : gère les comptes, rien d'autre ;
-//   manager : gestionnaire, modifie les recettes et ingrédients maison (communs) ;
-//   user    : utilisateur, les consulte.
-// Gestionnaires et utilisateurs gardent chacun leur bar, leurs favoris et leurs réglages.
+//   manager : gestionnaire, modifie les recettes et ingrédients maison (communs) et
+//             garde son bar, ses favoris et ses réglages sur le serveur.
+// Les anciens profils invités (sans pseudo) sont de simples visiteurs, quel que soit
+// leur rôle en base ; leur bar et leurs favoris sont fusionnés dans le compte auquel
+// on se connecte depuis le même navigateur.
 const hasAccount = (user) => Boolean(user?.username);
-const allow = (roles, message) => (req, res, next) => {
+const allow = (role, message) => (req, res, next) => {
   if (!hasAccount(req.user)) return next(new HttpError(401, 'Connecte-toi pour continuer.'));
-  if (!roles.includes(req.user.role)) return next(new HttpError(403, message));
+  if (req.user.role !== role) return next(new HttpError(403, message));
   next();
 };
-const appUser = allow(ROLES, 'Le compte administrateur sert uniquement à gérer les comptes.');
-const manager = allow(['manager'], 'Seuls les gestionnaires peuvent modifier les recettes et les ingrédients maison.');
-const admin = allow(['admin'], 'Réservé à l’administrateur.');
+const manager = allow('manager', 'Le compte administrateur sert uniquement à gérer les comptes.');
+const admin = allow('admin', 'Réservé à l’administrateur.');
 
 const USERNAME_RE = /^[\p{L}\p{N}_.-]{3,24}$/u;
 const checkUsername = (u) => { if (!USERNAME_RE.test(u)) fail(400, 'Le pseudo doit faire 3 à 24 caractères (lettres, chiffres, . _ -).'); };
@@ -142,19 +140,18 @@ app.use('/api', express.json({ limit: '64kb' }));
 
 // ---------- état ----------
 async function loadState(user, db = pool) {
-  if (!hasAccount(user)) return { user: null };
-  const me = { username: user.username, role: user.role };
-  if (user.role === 'admin') return { user: me };
+  const me = hasAccount(user) ? { username: user.username, role: user.role } : null;
+  if (me?.role === 'admin') return { user: me };
   const [ings, recs] = await Promise.all([
     db.query('SELECT id, name, grp, color FROM ingredients ORDER BY created_at'),
     db.query('SELECT id, data FROM recipes ORDER BY created_at'),
   ]);
-  return {
-    user: me,
-    stock: user.stock, favs: user.favs, prefs: user.prefs || {},
+  const shared = {
     ingredients: ings.rows,
     recipes: recs.rows.map((r) => ({ ...r.data, id: r.id })),
   };
+  if (!me) return { user: null, ...shared };
+  return { user: me, stock: user.stock, favs: user.favs, prefs: user.prefs || {}, ...shared };
 }
 const customIngIds = async () => new Set((await q('SELECT id FROM ingredients')).rows.map((r) => r.id));
 const recipeIds = async () => new Set((await q('SELECT id FROM recipes')).rows.map((r) => r.id));
@@ -175,7 +172,7 @@ app.get('/api/me', wrap(async (req, res) => {
   res.set('Cache-Control', 'no-store').json(await loadState(req.user));
 }));
 
-app.put('/api/state', appUser, wrap(async (req, res) => {
+app.put('/api/state', manager, wrap(async (req, res) => {
   const { stock, favs, prefs } = req.body || {};
   const sets = [];
   const vals = [req.user.id];
@@ -335,7 +332,7 @@ app.post('/api/auth/logout', wrap(async (req, res) => {
 }));
 
 // Changer son mot de passe (le mot de passe admin, lui, se change dans le .env).
-app.post('/api/me/password', appUser, wrap(async (req, res) => {
+app.post('/api/me/password', manager, wrap(async (req, res) => {
   const { current, password } = req.body || {};
   if (typeof current !== 'string' || !current) fail(400, 'Indique ton mot de passe actuel.');
   checkPassword(password);
@@ -350,10 +347,9 @@ app.post('/api/me/password', appUser, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// ---------- administration des comptes ----------
+// ---------- administration des comptes (tous gestionnaires) ----------
 const isUuid = (s) => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
-const checkRole = (r) => { if (!ROLES.includes(r)) fail(400, 'Rôle inconnu.'); };
-const accountOut = (u) => ({ id: u.id, username: u.username, role: u.role, created_at: u.created_at });
+const accountOut = (u) => ({ id: u.id, username: u.username, created_at: u.created_at });
 async function findAccount(id) {
   if (!isUuid(id)) fail(404, 'Compte introuvable.');
   const { rows: [u] } = await q(`SELECT * FROM users WHERE id = $1 AND username IS NOT NULL`, [id]);
@@ -368,14 +364,13 @@ app.get('/api/admin/users', admin, wrap(async (req, res) => {
 }));
 
 app.post('/api/admin/users', admin, wrap(async (req, res) => {
-  const { username: raw, password, role } = req.body || {};
+  const { username: raw, password } = req.body || {};
   const username = typeof raw === 'string' ? raw.trim() : '';
   checkUsername(username);
   checkPassword(password);
-  checkRole(role);
   try {
-    const { rows: [u] } = await q('INSERT INTO users (username, password_hash, role) VALUES ($1, $2, $3) RETURNING *',
-      [username, await hashPassword(password), role]);
+    const { rows: [u] } = await q(`INSERT INTO users (username, password_hash, role) VALUES ($1, $2, 'manager') RETURNING *`,
+      [username, await hashPassword(password)]);
     res.status(201).json({ user: accountOut(u) });
   } catch (err) {
     if (err.code === '23505') fail(409, 'Ce pseudo est déjà pris.');
@@ -385,20 +380,15 @@ app.post('/api/admin/users', admin, wrap(async (req, res) => {
 
 app.patch('/api/admin/users/:id', admin, wrap(async (req, res) => {
   const u = await findAccount(req.params.id);
-  const { role, password } = req.body || {};
-  if (role === undefined && password === undefined) fail(400, 'Rien à modifier.');
-  if (role !== undefined) checkRole(role);
-  if (password !== undefined) checkPassword(password);
-  const updated = await tx(async (db) => {
-    if (role !== undefined) await db.query('UPDATE users SET role = $2, updated_at = now() WHERE id = $1', [u.id, role]);
-    if (password !== undefined) {
-      await db.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [u.id, await hashPassword(password)]);
-      // Nouveau mot de passe : la personne est déconnectée de tous ses appareils.
-      await db.query('DELETE FROM sessions WHERE user_id = $1', [u.id]);
-    }
-    return (await db.query('SELECT * FROM users WHERE id = $1', [u.id])).rows[0];
+  const { password } = req.body || {};
+  checkPassword(password);
+  const hash = await hashPassword(password);
+  await tx(async (db) => {
+    await db.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [u.id, hash]);
+    // Nouveau mot de passe : la personne est déconnectée de tous ses appareils.
+    await db.query('DELETE FROM sessions WHERE user_id = $1', [u.id]);
   });
-  res.json({ user: accountOut(updated) });
+  res.json({ user: accountOut(u) });
 }));
 
 app.delete('/api/admin/users/:id', admin, wrap(async (req, res) => {

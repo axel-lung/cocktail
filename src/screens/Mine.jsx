@@ -23,7 +23,7 @@ export default function Mine({ ctx }) {
     <div className="page">
       <div className="row-between up">
         <h1 className="title">Mes cocktails</h1>
-        <button type="button" className="avatar" onClick={openAccount} aria-label={name ? `Mon compte (${name})` : 'Mon compte'}>
+        <button type="button" className="avatar" onClick={openAccount} aria-label={name ? `Mon compte (${name})` : 'Réglages et connexion'}>
           {name ? name[0].toUpperCase() : <Icon d={IC.user} />}
         </button>
       </div>

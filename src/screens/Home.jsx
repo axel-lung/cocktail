@@ -16,7 +16,7 @@ export default function Home({ ctx }) {
       <header className="up col" style={{ gap: 14 }}>
         <div className="row-between">
           <span className="brand"><Lime size={36} /> Shaker</span>
-          <button type="button" className="avatar" onClick={openAccount} aria-label={name ? `Mon compte (${name})` : 'Mon compte'}>
+          <button type="button" className="avatar" onClick={openAccount} aria-label={name ? `Mon compte (${name})` : 'Réglages et connexion'}>
             {name ? name[0].toUpperCase() : <Icon d={IC.user} />}
           </button>
         </div>
