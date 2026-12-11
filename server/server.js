@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { pool, q, tx } from './db.js';
 import {
-  ING, COCKTAILS, GROUPS, G, SW, TIMES, LEVELS, UNITS, NIC, ACCENTS, LIMITS,
+  ING, COCKTAILS, builtin, GROUPS, G, SW, TIMES, LEVELS, UNITS, NIC, ACCENTS, LIMITS,
 } from '../shared/catalog.js';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -118,8 +118,9 @@ app.use(wrap(async (req, res, next) => {
 // Site public en lecture seule : sans compte on consulte tout, mais on n'écrit rien
 // sur le serveur (le bar et les favoris d'un visiteur restent dans son navigateur).
 //   admin   : gère les comptes, rien d'autre ;
-//   manager : gestionnaire, modifie les recettes et ingrédients maison (communs) et
-//             garde son bar, ses favoris et ses réglages sur le serveur.
+//   manager : gestionnaire, modifie toutes les recettes (celles de base comprises) et
+//             les ingrédients maison, communs à tous ; garde son bar, ses favoris et
+//             ses réglages sur le serveur.
 // Les anciens profils invités (sans pseudo) sont de simples visiteurs, quel que soit
 // leur rôle en base ; leur bar et leurs favoris sont fusionnés dans le compte auquel
 // on se connecte depuis le même navigateur.
@@ -183,7 +184,7 @@ app.put('/api/state', manager, wrap(async (req, res) => {
   }
   if (favs !== undefined) {
     const mine = await recipeIds();
-    vals.push(uniqueIds(favs, (id) => COCKTAILS.some((c) => c.id === id) || mine.has(id)));
+    vals.push(uniqueIds(favs, (id) => builtin(id) || mine.has(id)));
     sets.push(`favs = $${vals.length}`);
   }
   if (prefs !== undefined) {
@@ -235,15 +236,20 @@ app.delete('/api/ingredients/:id', manager, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// ---------- recettes maison ----------
+// ---------- recettes ----------
+// La table contient les recettes maison et les recettes de base modifiées : ces
+// dernières gardent l'identifiant du catalogue, dont elles remplacent la version.
 app.put('/api/recipes/:id', manager, wrap(async (req, res) => {
   const { id } = req.params;
-  if (!isId(id) || COCKTAILS.some((c) => c.id === id)) fail(400, 'Identifiant invalide.');
+  if (!isId(id)) fail(400, 'Identifiant invalide.');
+  const base = builtin(id);
   const b = req.body || {};
   const name = clean(b.name, LIMITS.recipeName);
   if (!name) fail(400, 'Donne un nom à ton cocktail.');
   if (!G[b.glass]) fail(400, 'Verre inconnu.');
-  if (!Number.isInteger(b.color) || b.color < 0 || b.color >= SW.length) fail(400, 'Couleur inconnue.');
+  // color null : une recette de base garde ses couleurs d'origine, hors palette.
+  const okColor = Number.isInteger(b.color) && b.color >= 0 && b.color < SW.length;
+  if (!okColor && !(base && b.color === null)) fail(400, 'Couleur inconnue.');
   if (!TIMES.includes(b.time) || !LEVELS.includes(b.level)) fail(400, 'Temps ou difficulté invalide.');
   if (!Array.isArray(b.ing) || !b.ing.length || b.ing.length > LIMITS.ing) fail(400, 'Ajoute entre 1 et 30 ingrédients.');
   const mine = await customIngIds();
@@ -255,7 +261,7 @@ app.put('/api/recipes/:id', manager, wrap(async (req, res) => {
     if (ing.some((x) => x[0] === iid)) continue;
     const okQty = typeof qty === 'number' && Number.isFinite(qty) && qty > 0 && qty <= 1000;
     if (qty !== null && !okQty) fail(400, 'Quantité invalide.');
-    if (!(unit === '' || UNITS.includes(unit))) fail(400, 'Unité inconnue.');
+    if (!UNITS.includes(unit)) fail(400, 'Unité inconnue.');
     ing.push(qty === null || unit === 'à ton goût' ? [iid, null, ''] : [iid, Math.round(qty * 100) / 100, unit]);
   }
   if (!Array.isArray(b.steps)) fail(400, 'Étapes invalides.');
@@ -265,8 +271,8 @@ app.put('/api/recipes/:id', manager, wrap(async (req, res) => {
     time: b.time, level: b.level, ing, steps,
   };
   const exists = await q('SELECT 1 FROM recipes WHERE id = $1', [id]);
-  if (!exists.rows.length) {
-    const { rows } = await q('SELECT count(*)::int AS n FROM recipes');
+  if (!base && !exists.rows.length) {
+    const { rows } = await q('SELECT count(*)::int AS n FROM recipes WHERE id <> ALL($1)', [COCKTAILS.map((c) => c.id)]);
     if (rows[0].n >= LIMITS.recipes) fail(400, 'Le nombre maximum de recettes maison est atteint.');
   }
   await q(`INSERT INTO recipes (id, data) VALUES ($1, $2)
@@ -275,13 +281,14 @@ app.put('/api/recipes/:id', manager, wrap(async (req, res) => {
   res.json({ ok: true, recipe: { ...data, id } });
 }));
 
+// Supprime une recette maison, ou rétablit la version d'origine d'une recette de base.
 app.delete('/api/recipes/:id', manager, wrap(async (req, res) => {
   const { id } = req.params;
   if (!isId(id)) fail(400, 'Identifiant invalide.');
   await tx(async (db) => {
     await db.query('DELETE FROM recipes WHERE id = $1', [id]);
-    // Retirée des favoris de tout le monde
-    await db.query('UPDATE users SET favs = array_remove(favs, $1) WHERE $1 = ANY(favs)', [id]);
+    // Recette maison : retirée des favoris de tout le monde
+    if (!builtin(id)) await db.query('UPDATE users SET favs = array_remove(favs, $1) WHERE $1 = ANY(favs)', [id]);
   });
   res.json({ ok: true });
 }));

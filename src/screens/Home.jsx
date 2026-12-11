@@ -1,4 +1,4 @@
-import { CATS, TRENDING, COCKTAILS } from '../../shared/catalog.js';
+import { CATS, TRENDING } from '../../shared/catalog.js';
 import { CocktailArt, Icon, IC, Lime, ShakerArt, Switch } from '../components.jsx';
 import { greeting, linkProps, navigate, plural } from '../lib.js';
 
@@ -9,7 +9,7 @@ export default function Home({ ctx }) {
   const readyCount = bar.ready.length;
   const preview = s.stock.slice(0, 5).map((id) => I[id][0]);
   if (stockCount > 5) preview.push('+' + (stockCount - 5));
-  const trending = TRENDING.map((id) => COCKTAILS.find((c) => c.id === id)).filter(ok);
+  const trending = TRENDING.map((id) => all.find((c) => c.id === id)).filter(ok);
 
   return (
     <div className="page page-home">

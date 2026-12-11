@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { COCKTAILS, ING } from '../shared/catalog.js';
+import { builtin, COCKTAILS, ING } from '../shared/catalog.js';
 import { goBack, linkProps, NAV_KEYS, parseRoute, PATHS, toCocktail, useLocation } from './lib.js';
 import { useStore } from './store.js';
 import { Icon, Lime } from './components.jsx';
@@ -48,8 +48,12 @@ export default function App() {
 
   // ----- données dérivées -----
   const I = useMemo(() => ({ ...ING, ...s.customIng }), [s.customIng]);
-  const mine = useMemo(() => s.recipes.map((r) => toCocktail(r, I)), [s.recipes, I]);
-  const all = useMemo(() => [...COCKTAILS, ...mine], [mine]);
+  // Recettes de base (dans leur version modifiée s'il y en a une), puis recettes maison.
+  const { all, mine } = useMemo(() => {
+    const saved = s.recipes.map((r) => toCocktail(r, I));
+    const own = saved.filter((c) => c.mine);
+    return { mine: own, all: [...COCKTAILS.map((c) => saved.find((x) => x.id === c.id) || c), ...own] };
+  }, [s.recipes, I]);
   const stockSet = useMemo(() => new Set(s.stock), [s.stock]);
   const favSet = useMemo(() => new Set(s.favs), [s.favs]);
   const noAlc = s.prefs.noAlc;
@@ -67,7 +71,7 @@ export default function App() {
 
   // ----- navigation -----
   const navKey = NAV_KEYS.includes(route.screen) ? route.screen
-    : route.screen === 'create' ? 'favs'
+    : route.screen === 'create' && !builtin(route.id) ? 'favs'
       : NAV_KEYS.includes(loc.state.from) ? loc.state.from : 'recipes';
   const open = useCallback((c) => linkProps(`/recettes/${c.id}`, { state: { from: navKey } }), [navKey]);
 
@@ -103,8 +107,8 @@ export default function App() {
   );
   if (s.loadError) return <><Offline onRetry={reload} />{toasts}</>;
 
-  // Sans compte on consulte ; seuls les gestionnaires modifient les recettes et
-  // ingrédients maison (communs à tous).
+  // Sans compte on consulte ; seuls les gestionnaires modifient les recettes (toutes,
+  // celles de base comprises) et les ingrédients maison, communs à tous.
   const canEdit = role === 'manager';
   const ctx = { s, actions, I, all, mine, ok, stockSet, favSet, bar, ui, setUi, open, navKey, openIngSheet, openAccount, toast, canEdit };
   if (role === 'admin') return <><Admin ctx={ctx} />{toasts}</>;

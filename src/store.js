@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_ACCENT, ING } from '../shared/catalog.js';
+import { builtin, DEFAULT_ACCENT, ING } from '../shared/catalog.js';
 import { api, AUTH_LOST, enqueue, newId } from './lib.js';
 
 const DEFAULT_PREFS = { noAlc: false, barOnly: false, accent: DEFAULT_ACCENT };
@@ -146,8 +146,9 @@ export function useStore(toast) {
         update((p) => ({ recipes: p.recipes.some((x) => x.id === saved.id) ? p.recipes.map((x) => (x.id === saved.id ? saved : x)) : [...p.recipes, saved] }));
         return saved;
       },
+      // Pour une recette de base : rétablit la version d'origine, qui reste en favori.
       deleteRecipe: (id) => {
-        update((p) => ({ recipes: p.recipes.filter((x) => x.id !== id), favs: p.favs.filter((x) => x !== id) }));
+        update((p) => ({ recipes: p.recipes.filter((x) => x.id !== id), favs: builtin(id) ? p.favs : p.favs.filter((x) => x !== id) }));
         enqueue(() => api('DELETE', `/api/recipes/${id}`)).catch(report);
       },
 

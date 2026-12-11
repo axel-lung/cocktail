@@ -110,7 +110,7 @@ export default function AccountSheet({ ctx, onClose }) {
         <p style={{ fontSize: 15 }}><strong>{user.username}</strong><br /><span className="muted">Gestionnaire</span></p>
       </div>
       <p className="notice">
-        Tu peux ajouter, modifier et supprimer les recettes et ingrédients maison, visibles par tous.
+        Tu peux modifier toutes les recettes, et ajouter ou supprimer des recettes et ingrédients maison. Tout le monde voit tes changements.
         Connecte-toi sur un autre appareil pour retrouver ton bar et tes favoris.
       </p>
       {accent}

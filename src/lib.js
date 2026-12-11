@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { G, SW, GENERIC_STEPS } from '../shared/catalog.js';
+import { builtin, G, SW, GENERIC_STEPS } from '../shared/catalog.js';
 
 // ---------- texte ----------
 export const norm = (t) => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
@@ -17,17 +17,20 @@ export function greeting() {
   return h >= 5 && h < 18 ? 'Bonjour' : 'Bonsoir';
 }
 
-// Recette maison (format serveur) -> cocktail affichable
+// Recette enregistrée (format serveur) -> cocktail affichable. C'est une recette
+// maison, ou la version modifiée d'une recette de base : celle-ci garde sa catégorie,
+// sa garniture et, tant qu'on n'en choisit pas d'autres, ses couleurs.
 export function toCocktail(r, I) {
-  const sw = SW[r.color] || SW[0];
+  const base = builtin(r.id);
+  const sw = SW[r.color] || (base ? [base.drink, base.bg] : SW[0]);
   const ing = r.ing.filter((x) => I[x[0]]);
   return {
-    id: r.id, name: r.name, cat: 'Création', glass: G[r.glass] ? r.glass : 'rocks',
+    id: r.id, name: r.name, cat: base ? base.cat : 'Création', glass: G[r.glass] ? r.glass : 'rocks',
     alc: ing.some((x) => I[x[0]][1] === 'Alcools'),
-    drink: sw[0], bg: sw[1], garnish: '#7BD88F', time: r.time, level: r.level,
-    desc: r.desc || 'Une recette maison.', ing,
+    drink: sw[0], bg: sw[1], garnish: base ? base.garnish : '#7BD88F', time: r.time, level: r.level,
+    desc: r.desc || (base ? '' : 'Une recette maison.'), ing,
     steps: r.steps && r.steps.length ? r.steps : GENERIC_STEPS,
-    colorIdx: r.color, mine: true,
+    colorIdx: r.color, mine: !base, edited: Boolean(base),
   };
 }
 

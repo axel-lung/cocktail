@@ -63,10 +63,11 @@ docker exec -i cocktail-db pg_restore -U cocktail -d cocktail --clean --if-exist
   | Qui | Peut faire |
   | --- | --- |
   | **Visiteur** (sans compte) | Tout consulter. Son bar, ses favoris et ses réglages restent dans son navigateur. |
-  | **Gestionnaire** (tous les comptes) | En plus : ajouter, modifier et supprimer les recettes et ingrédients maison. Son bar, ses favoris et ses réglages sont enregistrés en base et le suivent sur tous ses appareils. |
+  | **Gestionnaire** (tous les comptes) | En plus : modifier n'importe quelle recette, y compris celles du catalogue, et ajouter ou supprimer des recettes et ingrédients maison. Son bar, ses favoris et ses réglages sont enregistrés en base et le suivent sur tous ses appareils. |
   | **Administrateur** (`admin`) | Créer les comptes, redéfinir leur mot de passe, les supprimer. Ne voit que la page d'administration. |
 
-  Les **recettes et ingrédients maison sont communs** à tout le site.
+  Les **recettes et ingrédients maison sont communs** à tout le site, tout comme les modifications des recettes du catalogue.
+- **Recettes du catalogue modifiées** : la nouvelle version est enregistrée en base (table `recipes`, sous l'identifiant du catalogue) et remplace celle de `shared/catalog.js` pour tout le monde. « Rétablir l'original », sur la page de la recette, l'efface. Elles ne peuvent pas être supprimées depuis le site.
 - **Se connecter** : page `/connexion`, accessible depuis le bouton rond en haut de l'accueil. Le bar et les favoris du visiteur ne sont pas mélangés à ceux du compte : on les retrouve en se déconnectant.
 - **Compte admin** : pseudo `admin`, mot de passe `ADMIN_PASSWORD` du `.env`, appliqué à chaque démarrage. Pour le changer : modifie le `.env` puis `docker compose up -d` ; l'admin est alors déconnecté de tous ses appareils. Le site refuse de démarrer sans `ADMIN_PASSWORD` (12 caractères minimum).
 - **Sur chaque téléphone**, un gestionnaire se connecte une fois avec son pseudo et son mot de passe : la session dure un an (prolongée à chaque visite) dans un cookie `HttpOnly`.
@@ -105,7 +106,7 @@ Tout est dans `shared/catalog.js` :
 
 Photo du cocktail (facultative) : dépose `src/assets/cocktails/<identifiant>.webp` (`.png` et `.jpg` acceptés), par exemple `mojito.webp`. Image carrée, verre centré sur environ 75 % de la hauteur, fond uni de la couleur `bg` du cocktail. Sans photo, le verre dessiné s'affiche.
 
-Les identifiants servent de clés en base (bar, favoris) : ne renomme pas un identifiant existant. Reconstruis ensuite l'image (`docker compose up -d --build`).
+Les identifiants servent de clés en base (bar, favoris, recettes modifiées) : ne renomme pas un identifiant existant. Une recette modifiée depuis le site garde sa version en base : la changer dans `shared/catalog.js` n'a d'effet visible qu'après « Rétablir l'original ». Reconstruis ensuite l'image (`docker compose up -d --build`).
 
 ## Polices
 

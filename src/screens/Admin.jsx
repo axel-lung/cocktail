@@ -51,7 +51,7 @@ function NewAccount({ onCreated, toast }) {
     <section className="panel up" style={{ animationDelay: '.05s', background: '#E9E2FF' }} aria-labelledby="new-title">
       <h2 id="new-title" className="h2-lg">Nouveau gestionnaire</h2>
       <p style={{ fontSize: 15, color: 'var(--muted2)', lineHeight: 1.4 }}>
-        Il pourra ajouter, modifier et supprimer les recettes et ingrédients maison. Pour consulter le site, pas besoin de compte.
+        Il pourra modifier toutes les recettes, et ajouter ou supprimer des recettes et ingrédients maison. Pour consulter le site, pas besoin de compte.
       </p>
       <form className="col" style={{ gap: 12 }} onSubmit={submit} noValidate>
         <label className="field">Pseudo

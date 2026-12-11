@@ -1,6 +1,7 @@
 // Catalogue partagé entre le navigateur (Vite) et le serveur (validation).
 // Les ingrédients et cocktails « maison » des utilisateurs vivent en base ;
-// ceux-ci sont les recettes de base, identiques pour tout le monde.
+// ceux-ci sont les recettes de base. Quand un gestionnaire en modifie une, sa
+// version est enregistrée en base sous le même identifiant et remplace celle-ci.
 
 // id: [nom, catégorie, couleur]
 export const ING = {
@@ -174,6 +175,9 @@ export const COCKTAILS = [
     ['Écrase le concombre et le basilic au fond du verre.', 'Ajoute le citron vert, le sirop et des glaçons.', 'Complète avec le tonic.']),
 ];
 
+// Recette de base portant cet identifiant (undefined pour une recette maison).
+export const builtin = (id) => COCKTAILS.find((c) => c.id === id);
+
 export const CATS = [
   ['Frais', '#D6F5E6'], ['Fruité', '#FFE0E8'], ['Pétillant', '#DCEFFF'],
   ['Tropical', '#FFF4CC'], ['Corsé', '#FFE3CC'], ['Gourmand', '#EDE4FF'],
@@ -187,9 +191,10 @@ export const SW = [
   ['#A9D8FF', '#DCEFFF', 'Ciel'], ['#C9B6FF', '#EDE4FF', 'Lavande'], ['#F3EB8A', '#FFF7CC', 'Citron'],
 ];
 export const GL = [['high', 'Long drink'], ['coupe', 'Coupe'], ['rocks', 'Tumbler']];
-export const TIMES = ['2 min', '5 min', '10 min'];
+export const TIMES = ['2 min', '3 min', '4 min', '5 min', '10 min'];
 export const LEVELS = ['Facile', 'Moyen', 'Expert'];
-export const UNITS = ['cl', 'ml', 'feuilles', 'c. à café', 'trait(s)', 'pièce(s)', 'rondelles', 'à ton goût'];
+// '' : quantité sans unité (« ½ citron vert »).
+export const UNITS = ['cl', 'cl de jus', 'ml', 'feuilles', 'c. à café', 'trait(s)', 'pièce(s)', 'quartier(s)', 'rondelles', '', 'à ton goût'];
 export const UNIT_DEF = { 'Alcools': 'cl', 'Jus & sodas': 'cl', 'Frais': 'pièce(s)', 'Sucré': 'cl' };
 // Couleurs proposées pour les ingrédients maison
 export const NIC = ['#FFC2CF', '#FFD8A8', '#FFF3B0', '#D9F7C4', '#BFF0D4', '#DCEFFF', '#E9E2FF', '#F6E7D2'];

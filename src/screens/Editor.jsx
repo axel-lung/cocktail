@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { G, GL, LEVELS, LIMITS, SW, TIMES, UNIT_DEF, UNITS } from '../../shared/catalog.js';
+import { builtin, G, GL, LEVELS, LIMITS, SW, TIMES, UNIT_DEF, UNITS } from '../../shared/catalog.js';
 import { Glass, Icon, IC } from '../components.jsx';
 import { goBack, linkProps, navigate, newId, norm, plural } from '../lib.js';
 
 const blank = () => ({ name: '', desc: '', glass: 'rocks', color: 0, time: '5 min', level: 'Facile', ing: [], steps: [''], pickQ: '' });
 const qtyText = (q) => (q == null ? '' : String(q).replace('.', ','));
-const BUILTIN_UNIT = { 'cl de jus': 'cl', '': 'pièce(s)', 'quartier(s)': 'pièce(s)' };
 
 // Couleur de la palette la plus proche de celle d'un cocktail du catalogue.
 function nearestColor(hex) {
@@ -22,10 +21,12 @@ function nearestColor(hex) {
 
 function initialDraft({ editId, baseId, recipes, all, I }) {
   if (editId) {
-    const r = recipes.find((x) => x.id === editId);
+    // Recette de base : sa version modifiée s'il y en a une, sinon celle du catalogue.
+    const base = builtin(editId);
+    const r = recipes.find((x) => x.id === editId) || base;
     if (!r) return null;
     return {
-      ...blank(), name: r.name, desc: r.desc || '', glass: G[r.glass] ? r.glass : 'rocks', color: r.color || 0,
+      ...blank(), name: r.name, desc: r.desc || '', glass: G[r.glass] ? r.glass : 'rocks', color: r.color ?? (base ? null : 0),
       time: TIMES.includes(r.time) ? r.time : '5 min', level: LEVELS.includes(r.level) ? r.level : 'Facile',
       ing: r.ing.filter(([id]) => I[id]).map(([id, q, u]) => ({ id, q: qtyText(q), u: q == null ? 'à ton goût' : (UNITS.includes(u) ? u : 'pièce(s)') })),
       steps: r.steps?.length ? [...r.steps] : [''],
@@ -35,9 +36,9 @@ function initialDraft({ editId, baseId, recipes, all, I }) {
   if (base) {
     return {
       ...blank(), name: `${base.name} (ma version)`.slice(0, LIMITS.recipeName), desc: base.desc,
-      glass: base.glass, color: base.mine ? base.colorIdx : nearestColor(base.drink),
+      glass: base.glass, color: base.colorIdx ?? nearestColor(base.drink),
       time: TIMES.includes(base.time) ? base.time : '5 min', level: LEVELS.includes(base.level) ? base.level : 'Facile',
-      ing: base.ing.map(([id, q, u]) => ({ id, q: qtyText(q), u: q == null ? 'à ton goût' : (BUILTIN_UNIT[u] ?? (UNITS.includes(u) ? u : 'pièce(s)')) })),
+      ing: base.ing.map(([id, q, u]) => ({ id, q: qtyText(q), u: q == null ? 'à ton goût' : (UNITS.includes(u) ? u : 'pièce(s)') })),
       steps: [...base.steps],
     };
   }
@@ -59,6 +60,7 @@ export default function Editor({ ctx, editId, baseId }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty, saving]);
 
+  const base = builtin(editId); // recette de base en cours de modification
   const leave = () => {
     if (!editId) setUi({ favTab: 'mine' });
     goBack(editId ? `/recettes/${editId}` : '/favoris');
@@ -74,7 +76,9 @@ export default function Editor({ ctx, editId, baseId }) {
     );
   }
 
-  const sw = SW[draft.color] || SW[0];
+  // Une recette de base peut garder ses couleurs d'origine (color null), hors palette.
+  const swatches = [...(base ? [[null, base.drink, 'd’origine']] : []), ...SW.map(([drink, , label], i) => [i, drink, label])];
+  const sw = SW[draft.color] || (base ? [base.drink, base.bg] : SW[0]);
   const rows = draft.ing.filter((x) => I[x.id]);
   const setRow = (id, patch) => setDraft((d) => ({ ing: d.ing.map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
   const addIng = (id, grp) => setDraft((d) => (d.ing.some((x) => x.id === id) || d.ing.length >= LIMITS.ing ? { pickQ: '' }
@@ -109,10 +113,10 @@ export default function Editor({ ctx, editId, baseId }) {
       setSaving(false);
       return;
     }
-    setUi({ favTab: 'mine' });
+    if (!base) setUi({ favTab: 'mine' });
     toast(editId ? 'Modifications enregistrées.' : `« ${r.name} » ajoutée aux recettes maison !`);
     if (editId && history.state?.back && (history.state?.idx || 0) > 0) history.back();
-    else navigate(`/recettes/${id}`, { replace: true, state: { from: 'favs' } });
+    else navigate(`/recettes/${id}`, { replace: true, state: { from: base ? 'recipes' : 'favs' } });
   };
 
   return (
@@ -123,7 +127,7 @@ export default function Editor({ ctx, editId, baseId }) {
       </div>
 
       <div aria-hidden="true" style={{ height: 230, borderRadius: 28, background: sw[1], display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, transition: 'background .3s' }}>
-        <span className="flt" style={{ display: 'block', width: 130, height: 156 }}><Glass c={{ glass: draft.glass, drink: sw[0], garnish: '#7BD88F' }} /></span>
+        <span className="flt" style={{ display: 'block', width: 130, height: 156 }}><Glass c={{ glass: draft.glass, drink: sw[0], garnish: base ? base.garnish : '#7BD88F' }} /></span>
         <span style={{ fontFamily: 'var(--display)', fontWeight: 800, fontSize: 22, padding: '0 16px', textAlign: 'center', overflowWrap: 'anywhere' }}>{draft.name.trim() || 'Ton cocktail'}</span>
         <span className="small" style={{ fontWeight: 600, color: 'var(--muted2)' }}>{draft.time} · {draft.level}</span>
       </div>
@@ -153,8 +157,8 @@ export default function Editor({ ctx, editId, baseId }) {
       <fieldset>
         <legend>Couleur</legend>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
-          {SW.map(([drink, , label], i) => (
-            <button key={label} type="button" className="swatch" aria-label={`Couleur ${label}`} aria-pressed={draft.color === i} style={{ background: drink }} onClick={() => setDraft({ color: i })} />
+          {swatches.map(([color, drink, label]) => (
+            <button key={label} type="button" className="swatch" aria-label={`Couleur ${label}`} aria-pressed={draft.color === color} style={{ background: drink }} onClick={() => setDraft({ color })} />
           ))}
         </div>
       </fieldset>
@@ -195,7 +199,7 @@ export default function Editor({ ctx, editId, baseId }) {
                 <input className="input-sm" style={{ flex: 1 }} type="text" inputMode="decimal" maxLength={7} aria-label={`Quantité de ${name}`}
                   value={off ? '' : x.q} disabled={off} placeholder={off ? '—' : 'Quantité'} onChange={(e) => setRow(x.id, { q: e.target.value.replace(/[^0-9.,]/g, '') })} />
                 <select className="input-sm" style={{ flex: 1.3, padding: '0 10px', fontSize: 15 }} aria-label={`Unité pour ${name}`} value={x.u} onChange={(e) => setRow(x.id, { u: e.target.value })}>
-                  {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                  {UNITS.map((u) => <option key={u} value={u}>{u || 'sans unité'}</option>)}
                 </select>
               </div>
             </div>

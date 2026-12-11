@@ -37,10 +37,21 @@ export default function Detail({ ctx, c }) {
   const remove = () => {
     if (!confirmDel) { setConfirmDel(true); return; }
     actions.deleteRecipe(c.id);
+    if (c.edited) { // recette de base : la version d'origine revient
+      setConfirmDel(false);
+      toast(`« ${c.name} » : recette d’origine rétablie.`);
+      return;
+    }
     setUi({ favTab: 'mine' });
     navigate('/favoris', { replace: true });
     toast(`« ${c.name} » supprimée.`);
   };
+
+  const removeButton = (label) => (
+    <button type="button" className={`btn btn-danger${confirmDel ? ' armed' : ''}`} onClick={remove} onBlur={() => setConfirmDel(false)}>
+      {confirmDel ? 'Confirmer' : label}
+    </button>
+  );
 
   return (
     <div>
@@ -60,7 +71,7 @@ export default function Detail({ ctx, c }) {
       <div className="sheet-top">
         <div className="col up" style={{ gap: 8 }}>
           <h1 style={{ fontSize: 34, fontWeight: 800 }}>{c.name}</h1>
-          <p style={{ fontSize: 16, lineHeight: 1.45, color: 'var(--muted2)' }}>{c.desc}</p>
+          {c.desc && <p style={{ fontSize: 16, lineHeight: 1.45, color: 'var(--muted2)' }}>{c.desc}</p>}
           <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
             <span className="tag" style={{ background: '#FFF3B0' }}>{c.time}</span>
             <span className="tag" style={{ background: '#DCEFFF' }}>{c.level}</span>
@@ -114,17 +125,16 @@ export default function Detail({ ctx, c }) {
 
         {!canEdit ? (
           <button type="button" className="btn" style={{ marginBottom: 8 }} onClick={share}>Partager</button>
-        ) : c.mine ? (
-          <div className="grid2" style={{ gap: 8, paddingBottom: 8 }}>
-            <a className="btn" {...linkProps(`/creer/${c.id}`, { state: { back: true } })}><Icon d={IC.pencil} size={18} />Modifier</a>
-            <button type="button" className={`btn btn-danger${confirmDel ? ' armed' : ''}`} onClick={remove} onBlur={() => setConfirmDel(false)}>
-              {confirmDel ? 'Confirmer' : 'Supprimer'}
-            </button>
-          </div>
         ) : (
           <div className="grid2" style={{ gap: 8, paddingBottom: 8 }}>
-            <button type="button" className="btn" onClick={share}>Partager</button>
-            <a className="btn" {...linkProps('/creer', { state: { base: c.id } })}><Icon d={IC.copy} size={18} />Ma version</a>
+            <a className="btn" {...linkProps(`/creer/${c.id}`, { state: { back: true } })}><Icon d={IC.pencil} size={18} />Modifier</a>
+            {c.mine ? removeButton('Supprimer') : (
+              <>
+                <a className="btn" {...linkProps('/creer', { state: { base: c.id } })}><Icon d={IC.copy} size={18} />Ma version</a>
+                <button type="button" className="btn" style={c.edited ? undefined : { gridColumn: '1 / -1' }} onClick={share}>Partager</button>
+                {c.edited && removeButton('Rétablir l’original')}
+              </>
+            )}
           </div>
         )}
       </div>

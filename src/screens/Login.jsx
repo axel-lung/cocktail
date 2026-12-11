@@ -35,7 +35,7 @@ export default function Login({ ctx }) {
       <div className="col up" style={{ gap: 14, alignItems: 'center', textAlign: 'center' }}>
         <Lime size={64} className="" />
         <h1 className="title">Espace gestionnaires</h1>
-        <p className="muted" style={{ fontSize: 15 }}>Connecte-toi pour ajouter et modifier les recettes et ingrédients maison.</p>
+        <p className="muted" style={{ fontSize: 15 }}>Connecte-toi pour ajouter des recettes et des ingrédients, et modifier toutes les recettes.</p>
       </div>
 
       <form className="col up" style={{ gap: 12, animationDelay: '.05s' }} onSubmit={submit} noValidate>
