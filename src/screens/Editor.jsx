@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { builtin, G, GL, LEVELS, LIMITS, SW, TIMES, UNIT_DEF, UNITS } from '../../shared/catalog.js';
-import { Glass, Icon, IC } from '../components.jsx';
+import { CocktailArt, Icon, IC } from '../components.jsx';
 import { goBack, linkProps, navigate, newId, norm, plural } from '../lib.js';
+import { preparePhoto } from '../photo.js';
 
 const blank = () => ({ name: '', desc: '', glass: 'rocks', color: 0, time: '5 min', level: 'Facile', ing: [], steps: [''], pickQ: '' });
 const qtyText = (q) => (q == null ? '' : String(q).replace('.', ','));
@@ -52,13 +53,22 @@ export default function Editor({ ctx, editId, baseId }) {
   const [saving, setSaving] = useState(false);
   const setDraft = (patch) => setDraftState((d) => ({ ...d, ...(typeof patch === 'function' ? patch(d) : patch) }));
 
+  // Fixé dès l'ouverture : si l'envoi de la photo échoue, réessayer ne crée pas de doublon.
+  const [id] = useState(() => editId || newId('r'));
+  // undefined : photo inchangée ; null : à retirer ; { blob, url } : à envoyer.
+  const [photo, setPhoto] = useState(undefined);
+  const [preparing, setPreparing] = useState(false);
+  const fileRef = useRef(null);
+  const savedPhoto = editId && all.find((c) => c.id === editId)?.photo;
+  const photoUrl = photo === undefined ? savedPhoto : photo?.url;
+
   const dirty = useMemo(() => JSON.stringify({ ...draft, pickQ: '' }) !== JSON.stringify({ ...initial, pickQ: '' }), [draft, initial]);
   useEffect(() => {
-    if (!dirty || saving) return undefined;
+    if ((!dirty && photo === undefined) || saving) return undefined;
     const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty, saving]);
+  }, [dirty, photo, saving]);
 
   const base = builtin(editId); // recette de base en cours de modification
   const leave = () => {
@@ -94,11 +104,23 @@ export default function Editor({ ctx, editId, baseId }) {
   const full = draft.ing.length >= LIMITS.ing;
 
   const missing = [draft.name.trim() ? null : 'un nom', rows.length ? null : 'au moins un ingrédient'].filter(Boolean);
-  const canSave = !missing.length && !saving;
+  const canSave = !missing.length && !saving && !preparing;
+
+  const pickPhoto = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = ''; // pour pouvoir rechoisir le même fichier
+    if (!file) return;
+    setPreparing(true);
+    try {
+      setPhoto(await preparePhoto(file, sw[1]));
+    } catch (err) {
+      toast(err.message);
+    }
+    setPreparing(false);
+  };
 
   const save = async () => {
     if (!canSave) return;
-    const id = editId || newId('r');
     const ing = rows.map((x) => {
       const n = parseFloat(String(x.q).replace(',', '.'));
       const none = x.u === 'à ton goût' || !(n > 0);
@@ -108,7 +130,10 @@ export default function Editor({ ctx, editId, baseId }) {
     const r = { id, name: draft.name.trim(), desc: draft.desc.trim(), glass: draft.glass, color: draft.color, time: draft.time, level: draft.level, ing, steps };
     setSaving(true);
     try {
-      await actions.saveRecipe(r);
+      // Seule la photo change : on n'enregistre pas la recette, pour qu'une recette
+      // de base continue de suivre le catalogue.
+      if (!editId || dirty || photo === undefined) await actions.saveRecipe(r);
+      if (photo !== undefined) await actions.savePhoto(id, photo && photo.blob);
     } catch {
       setSaving(false);
       return;
@@ -127,10 +152,22 @@ export default function Editor({ ctx, editId, baseId }) {
       </div>
 
       <div aria-hidden="true" style={{ height: 230, borderRadius: 28, background: sw[1], display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, transition: 'background .3s' }}>
-        <span className="flt" style={{ display: 'block', width: 130, height: 156 }}><Glass c={{ glass: draft.glass, drink: sw[0], garnish: base ? base.garnish : '#7BD88F' }} /></span>
+        <span style={{ display: 'block', width: 156, height: 156 }}><CocktailArt className="flt" c={{ id, photo: photoUrl, glass: draft.glass, drink: sw[0], garnish: base ? base.garnish : '#7BD88F' }} /></span>
         <span style={{ fontFamily: 'var(--display)', fontWeight: 800, fontSize: 22, padding: '0 16px', textAlign: 'center', overflowWrap: 'anywhere' }}>{draft.name.trim() || 'Ton cocktail'}</span>
         <span className="small" style={{ fontWeight: 600, color: 'var(--muted2)' }}>{draft.time} · {draft.level}</span>
       </div>
+
+      <fieldset>
+        <legend>Photo</legend>
+        <input ref={fileRef} type="file" accept="image/*" hidden onChange={pickPhoto} />
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <button type="button" className="btn-sm" disabled={preparing || saving} onClick={() => fileRef.current.click()}>
+            <Icon d={IC.photo} size={18} />{preparing ? 'Préparation…' : photoUrl ? 'Changer la photo' : 'Importer une photo'}
+          </button>
+          {photoUrl && <button type="button" className="btn-sm" disabled={saving} onClick={() => setPhoto(savedPhoto ? null : undefined)}><Icon d={IC.x} size={16} sw={2.6} />Retirer</button>}
+        </div>
+        <p className="small muted" style={{ marginTop: 8 }}>Recadrée au carré, au centre. Sans photo, on affiche le verre dessiné.</p>
+      </fieldset>
 
       <label className="field">Nom du cocktail
         <input className="input" type="text" value={draft.name} maxLength={LIMITS.recipeName} onChange={(e) => setDraft({ name: e.target.value })} placeholder="Ex. Le Jardin d’été" />

@@ -9,6 +9,7 @@ export const IC = {
   plus: 'M12 5v14M5 12h14',
   check: 'M5 12l5 5 9-10',
   x: 'M6 6l12 12M18 6L6 18',
+  photo: 'M4 7h4l2-3h4l2 3h4v13H4zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z',
   arrow: 'M5 12h14M13 6l6 6-6 6',
   chevron: 'M9 5l7 7-7 7',
   pencil: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
@@ -40,13 +41,13 @@ export function Glass({ c, bubbles = 3, stroke = 2.5, className }) {
   );
 }
 
-// Photos des cocktails : src/assets/cocktails/<identifiant>.webp (ou .png, .jpg).
-// La liste est établie à la compilation.
+// Photos livrées avec le site : src/assets/cocktails/<identifiant>.webp (ou .png, .jpg).
+// La liste est établie à la compilation. Une photo importée (c.photo) passe devant.
 const PHOTOS = Object.fromEntries(
   Object.entries(import.meta.glob('./assets/cocktails/*.{webp,png,jpg}', { eager: true, query: '?url', import: 'default' }))
     .map(([file, url]) => [file.replace(/^.*\/|\.\w+$/g, ''), url]),
 );
-export const photoOf = (c) => PHOTOS[c.id];
+export const photoOf = (c) => c.photo || PHOTOS[c.id];
 
 // Le nom du cocktail est toujours écrit à côté : la photo est décorative.
 export function Photo({ src, className = '' }) {

@@ -3,7 +3,7 @@ import { builtin, DEFAULT_ACCENT, ING } from '../shared/catalog.js';
 import { api, AUTH_LOST, enqueue, newId } from './lib.js';
 
 const DEFAULT_PREFS = { noAlc: false, barOnly: false, accent: DEFAULT_ACCENT };
-const EMPTY = { user: null, stock: [], favs: [], prefs: DEFAULT_PREFS, customIng: {}, recipes: [] };
+const EMPTY = { user: null, stock: [], favs: [], prefs: DEFAULT_PREFS, customIng: {}, recipes: [], photos: {} };
 
 // Visiteur (sans compte) : son bar, ses favoris et ses réglages restent dans ce navigateur.
 const VISITOR_KEY = 'shaker:visitor';
@@ -31,7 +31,7 @@ const personal = ({ stock, favs, prefs }, customIng) => ({
 function fromServer(d) {
   if (d.user?.role === 'admin') return { ...EMPTY, user: d.user };
   const customIng = Object.fromEntries((d.ingredients || []).map((i) => [i.id, [i.name, i.grp, i.color]]));
-  return { user: d.user, ...personal(d.user ? d : readVisitor(), customIng), customIng, recipes: d.recipes || [] };
+  return { user: d.user, ...personal(d.user ? d : readVisitor(), customIng), customIng, recipes: d.recipes || [], photos: d.photos || {} };
 }
 
 export function useStore(toast) {
@@ -145,6 +145,20 @@ export function useStore(toast) {
         }
         update((p) => ({ recipes: p.recipes.some((x) => x.id === saved.id) ? p.recipes.map((x) => (x.id === saved.id ? saved : x)) : [...p.recipes, saved] }));
         return saved;
+      },
+      // blob : nouvelle photo ; null : on retire celle qui avait été importée.
+      savePhoto: async (id, blob) => {
+        let version;
+        try {
+          ({ version } = await enqueue(() => api(blob ? 'PUT' : 'DELETE', `/api/recipes/${id}/photo`, blob || undefined)));
+        } catch (e) {
+          report(e);
+          throw e;
+        }
+        update((p) => {
+          const { [id]: _old, ...rest } = p.photos;
+          return { photos: version ? { ...rest, [id]: version } : rest };
+        });
       },
       // Pour une recette de base : rétablit la version d'origine, qui reste en favori.
       deleteRecipe: (id) => {

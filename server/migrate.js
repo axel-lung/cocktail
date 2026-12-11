@@ -89,6 +89,21 @@ const MIGRATIONS = [
       ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'manager'));
     `,
   },
+  {
+    id: 4,
+    name: 'photos des cocktails',
+    sql: `
+      -- À part des recettes : une recette de base peut avoir une photo sans être
+      -- modifiée, d'où l'absence de clé étrangère. version : empreinte du fichier.
+      CREATE TABLE photos (
+        recipe_id  text PRIMARY KEY,
+        type       text NOT NULL,
+        data       bytea NOT NULL,
+        version    text NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+    `,
+  },
 ];
 
 async function main() {

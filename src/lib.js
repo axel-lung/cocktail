@@ -46,13 +46,14 @@ export function enqueue(fn) {
 }
 export async function api(method, url, body, { keepalive = false } = {}) {
   let res;
+  const file = body instanceof Blob; // photo : envoyée telle quelle
   try {
     res = await fetch(url, {
       method,
       credentials: 'same-origin',
       keepalive,
-      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers: body !== undefined ? { 'Content-Type': file ? body.type : 'application/json' } : undefined,
+      body: file || body === undefined ? body : JSON.stringify(body),
     });
   } catch {
     const e = new Error('Connexion impossible. Vérifie ton réseau.');

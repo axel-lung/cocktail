@@ -205,5 +205,5 @@ export const GENERIC_STEPS = ['Remplis ton verre de glaçons.', 'Ajoute tes ingr
 // Limites partagées (le serveur les applique, le formulaire aussi)
 export const LIMITS = {
   name: 60, recipeName: 80, desc: 300, step: 400, steps: 20, ing: 30,
-  qty: 10, customIng: 200, recipes: 300, list: 500,
+  qty: 10, customIng: 200, recipes: 300, list: 500, photo: 1024 * 1024,
 };

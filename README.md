@@ -63,7 +63,7 @@ docker exec -i cocktail-db pg_restore -U cocktail -d cocktail --clean --if-exist
   | Qui | Peut faire |
   | --- | --- |
   | **Visiteur** (sans compte) | Tout consulter. Son bar, ses favoris et ses réglages restent dans son navigateur. |
-  | **Gestionnaire** (tous les comptes) | En plus : modifier n'importe quelle recette, y compris celles du catalogue, et ajouter ou supprimer des recettes et ingrédients maison. Son bar, ses favoris et ses réglages sont enregistrés en base et le suivent sur tous ses appareils. |
+  | **Gestionnaire** (tous les comptes) | En plus : modifier n'importe quelle recette et sa photo, y compris celles du catalogue, et ajouter ou supprimer des recettes et ingrédients maison. Son bar, ses favoris et ses réglages sont enregistrés en base et le suivent sur tous ses appareils. |
   | **Administrateur** (`admin`) | Créer les comptes, redéfinir leur mot de passe, les supprimer. Ne voit que la page d'administration. |
 
   Les **recettes et ingrédients maison sont communs** à tout le site, tout comme les modifications des recettes du catalogue.
@@ -72,6 +72,7 @@ docker exec -i cocktail-db pg_restore -U cocktail -d cocktail --clean --if-exist
 - **Compte admin** : pseudo `admin`, mot de passe `ADMIN_PASSWORD` du `.env`, appliqué à chaque démarrage. Pour le changer : modifie le `.env` puis `docker compose up -d` ; l'admin est alors déconnecté de tous ses appareils. Le site refuse de démarrer sans `ADMIN_PASSWORD` (12 caractères minimum).
 - **Sur chaque téléphone**, un gestionnaire se connecte une fois avec son pseudo et son mot de passe : la session dure un an (prolongée à chaque visite) dans un cookie `HttpOnly`.
 - **Mot de passe** : chaque gestionnaire peut changer le sien depuis « Mon compte » (ses autres appareils sont déconnectés). Si l'admin le redéfinit, la personne est déconnectée partout.
+- **Photos** : un gestionnaire importe une photo depuis « Modifier » (ou en créant une recette). Le navigateur la recadre au carré, la réduit à 900 px et la compresse ; elle est enregistrée en base (table `photos`, 1 Mo maximum), donc comprise dans les sauvegardes. Ajouter une photo à une recette du catalogue ne la fait pas passer en « modifiée », et « Rétablir l'original » la garde. Supprimer une recette maison supprime sa photo.
 - Supprimer un compte efface son bar, ses favoris et ses réglages ; les recettes maison restent. Supprimer une recette ou un ingrédient maison le retire des favoris et des bars de tous les comptes.
 - **Passage aux rôles** (migration 2) : les comptes existants deviennent gestionnaires, et les recettes et ingrédients maison de tous les profils (comptes et anciens invités) sont regroupés dans le carnet commun. Les anciens profils invités n'ont aucun droit de plus qu'un visiteur ; leur bar et leurs favoris rejoignent le compte auquel on se connecte depuis le même navigateur.
 - **Fin du rôle « utilisateur »** (migration 3) : les comptes qui l'avaient **deviennent gestionnaires**. Pour lister ceux qui vont gagner ce droit, avant la mise à jour :
@@ -104,7 +105,7 @@ Tout est dans `shared/catalog.js` :
 - un ingrédient : une ligne dans `ING` (`id: [nom, groupe, couleur]`) ;
 - un cocktail : une ligne `K(...)` dans `COCKTAILS` (identifiant, nom, alcool, catégorie, verre, couleurs, temps, niveau, description, ingrédients `[id, quantité, unité]`, étapes).
 
-Photo du cocktail (facultative) : dépose `src/assets/cocktails/<identifiant>.webp` (`.png` et `.jpg` acceptés), par exemple `mojito.webp`. Image carrée, verre centré sur environ 75 % de la hauteur, fond uni de la couleur `bg` du cocktail. Sans photo, le verre dessiné s'affiche.
+Photo du cocktail (facultative) : le plus simple est de l'importer depuis le site. Pour la livrer avec le code, dépose `src/assets/cocktails/<identifiant>.webp` (`.png` et `.jpg` acceptés), par exemple `mojito.webp` ; une photo importée depuis le site passe devant. Rendu idéal : image carrée, verre centré sur environ 75 % de la hauteur, fond transparent ou uni, de la couleur `bg` du cocktail. Sans photo, le verre dessiné s'affiche.
 
 Les identifiants servent de clés en base (bar, favoris, recettes modifiées) : ne renomme pas un identifiant existant. Une recette modifiée depuis le site garde sa version en base : la changer dans `shared/catalog.js` n'a d'effet visible qu'après « Rétablir l'original ». Reconstruis ensuite l'image (`docker compose up -d --build`).
 

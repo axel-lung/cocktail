@@ -1,5 +1,5 @@
 import { GICON } from '../../shared/catalog.js';
-import { CocktailCard, Glass, Icon, IC, Segmented } from '../components.jsx';
+import { CocktailArt, CocktailCard, Icon, IC, Segmented } from '../components.jsx';
 import { linkProps } from '../lib.js';
 
 const dashed = (bg) => ({
@@ -57,7 +57,7 @@ export default function Mine({ ctx }) {
           <h2 className="h2" style={{ fontSize: 20, marginTop: 4 }}>Recettes maison</h2>
           {mine.map((c, i) => (
             <a key={c.id} className="list-row up" style={{ gap: 14, padding: '10px 14px 10px 10px', borderRadius: 24, background: c.bg, animationDelay: `${Math.min(i, 10) * 0.05}s` }} {...open(c)}>
-              <span style={{ flex: 'none', width: 72, height: 80, display: 'block' }}><Glass c={c} bubbles={0} /></span>
+              <span style={{ flex: 'none', width: 72, height: 80, display: 'block' }}><CocktailArt c={c} bubbles={0} /></span>
               <span className="col" style={{ flex: 1, minWidth: 0, gap: 3 }}>
                 <span style={{ fontFamily: 'var(--display)', fontWeight: 800, fontSize: 18 }}>{c.name}</span>
                 <span className="small" style={{ color: 'var(--muted2)', lineHeight: 1.35 }}>{c.ing.map((x) => I[x[0]][0]).join(', ')}</span>

@@ -143,13 +143,15 @@ app.use('/api', express.json({ limit: '64kb' }));
 async function loadState(user, db = pool) {
   const me = hasAccount(user) ? { username: user.username, role: user.role } : null;
   if (me?.role === 'admin') return { user: me };
-  const [ings, recs] = await Promise.all([
+  const [ings, recs, pics] = await Promise.all([
     db.query('SELECT id, name, grp, color FROM ingredients ORDER BY created_at'),
     db.query('SELECT id, data FROM recipes ORDER BY created_at'),
+    db.query('SELECT recipe_id, version FROM photos'),
   ]);
   const shared = {
     ingredients: ings.rows,
     recipes: recs.rows.map((r) => ({ ...r.data, id: r.id })),
+    photos: Object.fromEntries(pics.rows.map((r) => [r.recipe_id, r.version])),
   };
   if (!me) return { user: null, ...shared };
   return { user: me, stock: user.stock, favs: user.favs, prefs: user.prefs || {}, ...shared };
@@ -287,10 +289,49 @@ app.delete('/api/recipes/:id', manager, wrap(async (req, res) => {
   if (!isId(id)) fail(400, 'Identifiant invalide.');
   await tx(async (db) => {
     await db.query('DELETE FROM recipes WHERE id = $1', [id]);
-    // Recette maison : retirée des favoris de tout le monde
-    if (!builtin(id)) await db.query('UPDATE users SET favs = array_remove(favs, $1) WHERE $1 = ANY(favs)', [id]);
+    if (builtin(id)) return; // elle garde sa photo
+    // Recette maison : sa photo part avec elle, et on la retire des favoris de tout le monde
+    await db.query('DELETE FROM photos WHERE recipe_id = $1', [id]);
+    await db.query('UPDATE users SET favs = array_remove(favs, $1) WHERE $1 = ANY(favs)', [id]);
   });
   res.json({ ok: true });
+}));
+
+// ---------- photos ----------
+// Le navigateur envoie une image déjà recadrée et compressée (src/photo.js). On se fie
+// au contenu du fichier, pas au type annoncé.
+function imageType(buf) {
+  if (buf.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'image/jpeg';
+  if (buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+app.put('/api/recipes/:id/photo', manager, express.raw({ type: 'image/*', limit: LIMITS.photo }), wrap(async (req, res) => {
+  const { id } = req.params;
+  if (!isId(id)) fail(400, 'Identifiant invalide.');
+  const type = Buffer.isBuffer(req.body) ? imageType(req.body) : null;
+  if (!type) fail(400, 'Cette photo n’est pas une image valide.');
+  if (!builtin(id) && !(await recipeIds()).has(id)) fail(404, 'Cette recette n’existe plus.');
+  const version = sha(req.body).slice(0, 16);
+  await q(`INSERT INTO photos (recipe_id, type, data, version) VALUES ($1, $2, $3, $4)
+           ON CONFLICT (recipe_id) DO UPDATE SET type = EXCLUDED.type, data = EXCLUDED.data,
+             version = EXCLUDED.version, updated_at = now()`, [id, type, req.body, version]);
+  res.json({ ok: true, version });
+}));
+
+app.delete('/api/recipes/:id/photo', manager, wrap(async (req, res) => {
+  if (!isId(req.params.id)) fail(400, 'Identifiant invalide.');
+  await q('DELETE FROM photos WHERE recipe_id = $1', [req.params.id]);
+  res.json({ ok: true });
+}));
+
+// Publique, et hors de /api pour se passer de session. L'adresse contient la version :
+// le navigateur peut la garder, une nouvelle photo change d'adresse.
+app.get('/photos/:id', wrap(async (req, res) => {
+  const { rows: [p] } = isId(req.params.id)
+    ? await q('SELECT type, data, version FROM photos WHERE recipe_id = $1', [req.params.id]) : { rows: [] };
+  if (!p) return res.status(404).type('txt').send('Introuvable.');
+  res.set('Cache-Control', req.query.v === p.version ? 'public, max-age=31536000, immutable' : 'no-cache').type(p.type).send(p.data);
 }));
 
 // ---------- comptes ----------
@@ -424,6 +465,7 @@ app.get('*', (req, res, next) => {
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+  if (err.type === 'entity.too.large' && req.path.endsWith('/photo')) return res.status(413).json({ error: 'Cette photo est trop lourde.' });
   if (err.type === 'entity.parse.failed' || err.type === 'entity.too.large') return res.status(400).json({ error: 'Requête invalide.' });
   console.error(`[web] ${req.method} ${req.path} :`, err);
   res.status(500).json({ error: 'Erreur du serveur, réessaie dans un instant.' });
