@@ -62,10 +62,10 @@ export default function Detail({ ctx, c }) {
             <span className="pop" style={{ display: 'block', width: 170, height: 204, position: 'relative' }}><Glass c={c} className="flt" /></span>
           </>
         )}
-        <button type="button" className="icon-btn" style={{ left: 16 }} aria-label="Retour" onClick={() => goBack('/recettes')}>
+        <button type="button" className="icon-btn" style={{ left: 20 }} aria-label="Retour" onClick={() => goBack('/recettes')}>
           <Icon d={IC.back} size={22} sw={2.4} />
         </button>
-        <FavButton className="icon-btn" style={{ right: 16 }} size={22} on={fav} onToggle={() => actions.toggleFav(c.id)} />
+        <FavButton className="icon-btn" style={{ right: 20 }} size={22} on={fav} onToggle={() => actions.toggleFav(c.id)} />
       </div>
 
       <div className="sheet-top">

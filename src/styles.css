@@ -96,7 +96,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
 .count { font-size: 14px; font-weight: 600; color: var(--muted); }
-.hscroll { display: flex; gap: 8px; overflow-x: auto; margin: 0 -20px; padding: 0 20px 4px; scrollbar-width: none; scroll-snap-type: x proximity; }
+/* Défile jusqu'aux bords de l'écran. scroll-padding = padding, sinon l'accroche colle le premier élément au bord. */
+.hscroll { display: flex; gap: 8px; overflow-x: auto; margin: 0 -20px; padding: 0 20px 4px; scroll-padding: 0 20px; scrollbar-width: none; scroll-snap-type: x proximity; }
 .hscroll::-webkit-scrollbar { display: none; }
 .hscroll > * { scroll-snap-align: start; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -183,8 +184,12 @@ a.ccard-main, a.mini-card, a.list-row, a.list-row-main { color: inherit; text-de
   display: block; height: 100%; aspect-ratio: 1; max-width: 100%; margin: 0 auto; object-fit: cover;
   mask: linear-gradient(var(--fade)) intersect, linear-gradient(90deg, var(--fade));
 }
-.ccard-name { font-family: var(--display); font-weight: 800; font-size: 18px; line-height: 1.1; }
+.ccard-name { font-family: var(--display); font-weight: 800; font-size: 18px; line-height: 1.1; overflow-wrap: anywhere; }
 .ccard-meta { font-size: 13px; color: var(--muted2); }
+@media (max-width: 359px) {
+  .ccard-main { padding: 12px 12px 14px; }
+  .ccard-main .ccard-name { font-size: 15px; }
+}
 .fav-btn { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .8); display: grid; place-items: center; }
 .mini-card { flex: none; width: 148px; display: flex; flex-direction: column; gap: 4px; padding: 12px 12px 14px; border: 0; border-radius: 24px; text-align: left; }
 .mini-card .ccard-art { height: 104px; }

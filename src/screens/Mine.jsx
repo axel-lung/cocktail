@@ -3,7 +3,7 @@ import { CocktailArt, CocktailCard, Icon, IC, Segmented } from '../components.js
 import { linkProps } from '../lib.js';
 
 const dashed = (bg) => ({
-  minHeight: 100, borderRadius: 24, border: '2.5px dashed var(--ink)', background: bg, color: 'var(--ink)', textDecoration: 'none',
+  minHeight: 100, padding: '10px 12px', borderRadius: 24, textAlign: 'center', border: '2.5px dashed var(--ink)', background: bg, color: 'var(--ink)', textDecoration: 'none',
   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8,
   fontFamily: 'var(--display)', fontWeight: 800, fontSize: 16,
 });
@@ -73,15 +73,15 @@ export default function Mine({ ctx }) {
               {myIngs.map((id) => {
                 const [n, grp, color] = I[id];
                 return (
-                  <li key={id} className="pop" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, padding: '0 0 0 8px', borderRadius: 22, background: '#fff', border: '2px solid var(--line)', fontWeight: 700, fontSize: 14 }}>
-                    <span style={{ width: 28, height: 28, borderRadius: '50%', background: color, border: '2px solid var(--ink)', display: 'grid', placeItems: 'center' }}>
+                  <li key={id} className="pop" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, padding: '6px 0 6px 8px', borderRadius: 22, background: '#fff', border: '2px solid var(--line)', fontWeight: 700, fontSize: 14 }}>
+                    <span style={{ flex: 'none', width: 28, height: 28, borderRadius: '50%', background: color, border: '2px solid var(--ink)', display: 'grid', placeItems: 'center' }}>
                       <Icon d={GICON[grp]} size={14} sw={2} />
                     </span>
                     {n}
                     <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)' }}>{grp}</span>
                     {canEdit ? (
                       <button type="button" aria-label={`Supprimer l’ingrédient ${n}`} onClick={() => actions.deleteIngredient(id)}
-                        style={{ width: 40, height: 40, border: 0, background: 'none', borderRadius: '50%', display: 'grid', placeItems: 'center' }}>
+                        style={{ flex: 'none', width: 40, height: 40, margin: '-6px 0', border: 0, background: 'none', borderRadius: '50%', display: 'grid', placeItems: 'center' }}>
                         <Icon d={IC.x} size={14} sw={2.6} />
                       </button>
                     ) : <span style={{ width: 12 }} />}
