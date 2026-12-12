@@ -34,6 +34,21 @@ export function toCocktail(r, I) {
   };
 }
 
+// ---------- idées ----------
+// Cocktails à proposer à partir de quelques ingrédients choisis (picks) : ceux qui en
+// utilisent au moins un, en commençant par ceux qui en utilisent le plus. Un ingrédient
+// choisi compte comme disponible, même s'il n'est pas dans le bar.
+export function suggest(cocktails, picks, stockSet) {
+  const found = cocktails
+    .map((c) => {
+      const ids = c.ing.map((x) => x[0]);
+      return { c, used: picks.filter((id) => ids.includes(id)), miss: ids.filter((id) => !stockSet.has(id) && !picks.includes(id)) };
+    })
+    .filter((x) => x.used.length)
+    .sort((a, b) => b.used.length - a.used.length || a.miss.length - b.miss.length);
+  return { ready: found.filter((x) => !x.miss.length), almost: found.filter((x) => x.miss.length) };
+}
+
 // ---------- API ----------
 // Toutes les écritures passent par une file : elles partent une par une, dans
 // l'ordre.
@@ -78,7 +93,7 @@ export async function api(method, url, body, { keepalive = false } = {}) {
 
 // ---------- routes ----------
 export const NAV_KEYS = ['home', 'recipes', 'bar', 'shaker', 'favs'];
-export const PATHS = { home: '/', recipes: '/recettes', bar: '/bar', shaker: '/shaker', favs: '/favoris', create: '/creer', login: '/connexion' };
+export const PATHS = { home: '/', recipes: '/recettes', bar: '/bar', shaker: '/shaker', favs: '/favoris', ideas: '/idees', create: '/creer', login: '/connexion' };
 
 export function parseRoute(pathname) {
   const p = pathname.replace(/\/+$/, '') || '/';
@@ -89,6 +104,7 @@ export function parseRoute(pathname) {
   if (p === '/bar') return { screen: 'bar' };
   if (p === '/shaker') return { screen: 'shaker' };
   if (p === '/favoris') return { screen: 'favs' };
+  if (p === '/idees') return { screen: 'ideas' };
   if (p === '/connexion') return { screen: 'login' };
   if (p === '/creer') return { screen: 'create' };
   if ((m = p.match(/^\/creer\/([A-Za-z0-9_-]{1,40})$/))) return { screen: 'create', id: m[1] };

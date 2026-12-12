@@ -7,6 +7,7 @@ import Home from './screens/Home.jsx';
 import Recipes from './screens/Recipes.jsx';
 import Detail from './screens/Detail.jsx';
 import Bar from './screens/Bar.jsx';
+import Ideas from './screens/Ideas.jsx';
 import Shaker from './screens/Shaker.jsx';
 import Mine from './screens/Mine.jsx';
 import Editor from './screens/Editor.jsx';
@@ -22,7 +23,7 @@ const TABS = [
   ['shaker', 'Shaker', 'M9 2h6v3H9zM7 5h10l-1 4H8zM8 9h8l-1.5 12a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1z'],
   ['favs', 'Favoris', 'M12 20s-7-4.4-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.6-9 9-9 9z'],
 ];
-const TITLES = { home: 'Shaker — cocktails à la maison', recipes: 'Recettes', bar: 'Mon bar', shaker: 'Shaker surprise', favs: 'Mes cocktails', create: 'Recette maison', login: 'Connexion', notfound: 'Page introuvable' };
+const TITLES = { home: 'Shaker — cocktails à la maison', recipes: 'Recettes', bar: 'Mon bar', shaker: 'Shaker surprise', favs: 'Mes cocktails', ideas: 'Avec quoi ce soir ?', create: 'Recette maison', login: 'Connexion', notfound: 'Page introuvable' };
 
 export default function App() {
   // ----- toasts -----
@@ -39,7 +40,7 @@ export default function App() {
   const route = parseRoute(loc.path);
 
   // État d'interface conservé d'un écran à l'autre (filtres, onglets…)
-  const [ui, setUiState] = useState({ q: '', cat: 'Tous', barTab: 'ing', barCat: 'Tous', barQ: '', favTab: 'favs', pick: null });
+  const [ui, setUiState] = useState({ q: '', cat: 'Tous', barTab: 'ing', barCat: 'Tous', barQ: '', favTab: 'favs', pick: null, ideas: [], ideasSrc: 'bar', ideasQ: '', ideasMore: false });
   const setUi = useCallback((patch) => setUiState((u) => ({ ...u, ...patch })), []);
   const [sheet, setSheet] = useState(null);
 
@@ -72,8 +73,9 @@ export default function App() {
 
   // ----- navigation -----
   const navKey = NAV_KEYS.includes(route.screen) ? route.screen
-    : route.screen === 'create' && !builtin(route.id) ? 'favs'
-      : NAV_KEYS.includes(loc.state.from) ? loc.state.from : 'recipes';
+    : route.screen === 'ideas' ? 'bar'
+      : route.screen === 'create' && !builtin(route.id) ? 'favs'
+        : NAV_KEYS.includes(loc.state.from) ? loc.state.from : 'recipes';
   const open = useCallback((c) => linkProps(`/recettes/${c.id}`, { state: { from: navKey } }), [navKey]);
 
   useLayoutEffect(() => {
@@ -121,6 +123,7 @@ export default function App() {
     case 'recipes': screen = <Recipes ctx={ctx} />; break;
     case 'detail': screen = <Detail key={route.id} ctx={ctx} c={detailCocktail} />; break;
     case 'bar': screen = <Bar ctx={ctx} />; break;
+    case 'ideas': screen = <Ideas ctx={ctx} />; break;
     case 'shaker': screen = <Shaker ctx={ctx} />; break;
     case 'favs': screen = <Mine ctx={ctx} />; break;
     case 'create':

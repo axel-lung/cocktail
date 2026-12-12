@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { GICON, GROUPS, PACKS } from '../../shared/catalog.js';
-import { Icon, IC, SearchField, Segmented, Switch, Thumb } from '../components.jsx';
-import { norm, plural } from '../lib.js';
+import { Icon, IC, MissRow, ReadyRow, SearchField, Segmented, Switch } from '../components.jsx';
+import { linkProps, norm, PATHS, plural } from '../lib.js';
 
 export default function Bar({ ctx }) {
   const { s, actions, I, stockSet, bar, ui, setUi, open, openIngSheet, canEdit } = ctx;
@@ -43,14 +43,17 @@ export default function Bar({ ctx }) {
               <span className="small" style={{ fontWeight: 600, color: '#3F5A4E' }}>{plural(stockCount, 'ingrédient')}</span>
             </div>
             {stockCount ? (
-              <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                {s.stock.map((id) => (
-                  <span key={id} className="tray-chip pop">
-                    <span className="dot" aria-hidden="true" style={{ background: I[id][2], marginRight: 6 }} />{I[id][0]}
-                    <button type="button" aria-label={`Retirer ${I[id][0]}`} onClick={() => actions.toggleStock(id)}><Icon d={IC.x} size={14} sw={2.8} /></button>
-                  </span>
-                ))}
-              </div>
+              <>
+                <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  {s.stock.map((id) => (
+                    <span key={id} className="tray-chip pop">
+                      <span className="dot" aria-hidden="true" style={{ background: I[id][2], marginRight: 6 }} />{I[id][0]}
+                      <button type="button" aria-label={`Retirer ${I[id][0]}`} onClick={() => actions.toggleStock(id)}><Icon d={IC.x} size={14} sw={2.8} /></button>
+                    </span>
+                  ))}
+                </div>
+                <a className="btn" {...linkProps(PATHS.ideas)} onClick={(e) => { setUi({ ideasSrc: 'bar' }); linkProps(PATHS.ideas).onClick(e); }}>Choisir parmi ces ingrédients</a>
+              </>
             ) : (
               <p style={{ fontSize: 14, lineHeight: 1.4, color: '#3F5A4E' }}>Ton bar est vide. Choisis un kit ou touche les ingrédients ci-dessous.</p>
             )}
@@ -123,14 +126,7 @@ export default function Bar({ ctx }) {
               <span style={{ minWidth: 32, height: 32, padding: '0 8px', borderRadius: 16, background: 'var(--mint)', display: 'grid', placeItems: 'center', fontWeight: 800 }}>{readyCount}</span>
             </div>
             {bar.ready.map((c, i) => (
-              <a key={c.id} className="list-row up" style={{ animationDelay: `${Math.min(i, 10) * 0.05}s` }} {...open(c)}>
-                <Thumb c={c} />
-                <span className="col" style={{ flex: 1, gap: 2 }}>
-                  <span style={{ fontWeight: 800, fontSize: 16 }}>{c.name}</span>
-                  <span className="small" style={{ color: '#1B7A5E', fontWeight: 600 }}>Tout est là</span>
-                </span>
-                <Icon d={IC.chevron} size={20} sw={2.4} />
-              </a>
+              <ReadyRow key={c.id} c={c} link={open(c)} note="Tout est là" delay={Math.min(i, 10) * 0.05} />
             ))}
             {!readyCount && <p style={{ fontSize: 15, color: '#3F5A4E' }}>Ajoute quelques ingrédients pour voir ce que tu peux faire.</p>}
           </section>
@@ -138,19 +134,7 @@ export default function Bar({ ctx }) {
           <section className="panel up" style={{ animationDelay: '.06s', padding: 18, gap: 10, background: '#FFE0E8' }}>
             <h2 className="h2">Il manque un ingrédient</h2>
             {bar.almost.map(({ c, missId }) => (
-              <div key={c.id} className="row" style={{ padding: 8, borderRadius: 20, background: '#fff' }}>
-                <a className="list-row-main row" style={{ flex: 1, minWidth: 0, gap: 12 }} {...open(c)}>
-                  <Thumb c={c} />
-                  <span className="col" style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                    <span style={{ fontWeight: 800, fontSize: 16 }}>{c.name}</span>
-                    <span className="small" style={{ color: 'var(--danger)', fontWeight: 600 }}>Manque : {I[missId][0]}</span>
-                  </span>
-                </a>
-                <button type="button" className="btn-sm" style={{ flex: 'none', padding: '0 12px', fontSize: 13, background: 'var(--accent)' }}
-                  aria-label={`J’ai ${I[missId][0]}, l’ajouter à mon bar`} onClick={() => actions.addStock([missId])}>
-                  <Icon d={IC.plus} size={14} sw={3} />J’en ai
-                </button>
-              </div>
+              <MissRow key={c.id} c={c} link={open(c)} missing={[I[missId][0]]} onHave={() => actions.addStock([missId])} />
             ))}
             {!bar.almost.length && <p style={{ fontSize: 15, color: '#6B3348' }}>Rien pour l’instant, ajoute des ingrédients.</p>}
           </section>

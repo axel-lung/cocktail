@@ -147,6 +147,42 @@ export function Thumb({ c }) {
   );
 }
 
+// Lignes de résultats : cocktail faisable tout de suite, ou auquel il manque quelque chose.
+export function ReadyRow({ c, link, note, delay = 0 }) {
+  return (
+    <a className="list-row up" style={{ animationDelay: `${delay}s` }} {...link}>
+      <Thumb c={c} />
+      <span className="col" style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <span style={{ fontWeight: 800, fontSize: 16 }}>{c.name}</span>
+        <span className="small" style={{ color: '#1B7A5E', fontWeight: 600 }}>{note}</span>
+      </span>
+      <Icon d={IC.chevron} size={20} sw={2.4} />
+    </a>
+  );
+}
+
+// missing : noms des ingrédients absents. onHave : « J'en ai », quand il n'en manque qu'un.
+export function MissRow({ c, link, note, missing, onHave }) {
+  return (
+    <div className="row" style={{ padding: 8, borderRadius: 20, background: '#fff' }}>
+      <a className="list-row-main row" style={{ flex: 1, minWidth: 0, gap: 12 }} {...link}>
+        <Thumb c={c} />
+        <span className="col" style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <span style={{ fontWeight: 800, fontSize: 16 }}>{c.name}</span>
+          {note && <span className="small" style={{ color: 'var(--muted2)', fontWeight: 600 }}>{note}</span>}
+          <span className="small" style={{ color: 'var(--danger)', fontWeight: 600 }}>Manque : {missing.join(', ')}</span>
+        </span>
+      </a>
+      {onHave && (
+        <button type="button" className="btn-sm" style={{ flex: 'none', padding: '0 12px', fontSize: 13, background: 'var(--accent)' }}
+          aria-label={`J’ai ${missing[0]}, l’ajouter à mon bar`} onClick={onHave}>
+          <Icon d={IC.plus} size={14} sw={3} />J’en ai
+        </button>
+      )}
+    </div>
+  );
+}
+
 // Feuille modale en bas d'écran : Échap ferme, le focus reste dedans.
 export function Sheet({ onClose, labelledBy, children }) {
   const ref = useRef(null);

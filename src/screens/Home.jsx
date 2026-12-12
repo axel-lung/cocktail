@@ -1,6 +1,6 @@
 import { CATS, TRENDING } from '../../shared/catalog.js';
 import { CocktailArt, Icon, IC, Lime, ShakerArt, Switch } from '../components.jsx';
-import { greeting, linkProps, navigate, plural } from '../lib.js';
+import { greeting, linkProps, navigate, PATHS, plural } from '../lib.js';
 
 export default function Home({ ctx }) {
   const { s, actions, I, all, ok, bar, setUi, open, openIngSheet, openAccount, canEdit } = ctx;
@@ -35,6 +35,12 @@ export default function Home({ ctx }) {
         <ShakerArt accent="var(--accent)" className="flt" width={84} height={140} style={{ flex: 'none', position: 'relative', zIndex: 1 }} />
         <span aria-hidden="true" style={{ position: 'absolute', right: -30, top: -30, width: 120, height: 120, borderRadius: '50%', background: '#D6CBFF' }} />
         <span aria-hidden="true" style={{ position: 'absolute', right: 90, bottom: -24, width: 56, height: 56, borderRadius: '50%', background: '#FFD9E4' }} />
+      </section>
+
+      <section className="panel up" style={{ animationDelay: '.08s', background: '#DCEFFF' }}>
+        <h2 className="h2-lg">Avec quoi ce soir ?</h2>
+        <p style={{ fontSize: 15, color: 'var(--muted2)', lineHeight: 1.4 }}>Choisis quelques ingrédients que tu as sous la main, on te propose les cocktails qui vont avec.</p>
+        <a className="btn btn-accent" {...linkProps(PATHS.ideas)}>Choisir mes ingrédients</a>
       </section>
 
       <section className="panel up" style={{ animationDelay: '.1s', background: '#D6F5E6' }}>
