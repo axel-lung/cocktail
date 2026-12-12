@@ -40,7 +40,7 @@ export default function App() {
   const route = parseRoute(loc.path);
 
   // État d'interface conservé d'un écran à l'autre (filtres, onglets…)
-  const [ui, setUiState] = useState({ q: '', cat: 'Tous', barTab: 'ing', barCat: 'Tous', barQ: '', favTab: 'favs', pick: null, ideas: [], ideasSrc: 'bar', ideasQ: '', ideasMore: false });
+  const [ui, setUiState] = useState({ q: '', cat: 'Tous', barTab: 'ing', barCat: 'Tous', barQ: '', favTab: 'favs', pick: null, ideas: [], ideasQ: '', ideasMore: false });
   const setUi = useCallback((patch) => setUiState((u) => ({ ...u, ...patch })), []);
   const [sheet, setSheet] = useState(null);
 
@@ -73,7 +73,7 @@ export default function App() {
 
   // ----- navigation -----
   const navKey = NAV_KEYS.includes(route.screen) ? route.screen
-    : route.screen === 'ideas' ? 'bar'
+    : route.screen === 'ideas' ? 'home'
       : route.screen === 'create' && !builtin(route.id) ? 'favs'
         : NAV_KEYS.includes(loc.state.from) ? loc.state.from : 'recipes';
   const open = useCallback((c) => linkProps(`/recettes/${c.id}`, { state: { from: navKey } }), [navKey]);

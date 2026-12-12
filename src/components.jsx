@@ -161,8 +161,9 @@ export function ReadyRow({ c, link, note, delay = 0 }) {
   );
 }
 
-// missing : noms des ingrédients absents. onHave : « J'en ai », quand il n'en manque qu'un.
-export function MissRow({ c, link, note, missing, onHave }) {
+// missing : noms des ingrédients absents. onHave : « J'en ai », quand il n'en manque
+// qu'un ; addTo dit où il est ajouté.
+export function MissRow({ c, link, note, missing, onHave, addTo = 'mon bar' }) {
   return (
     <div className="row" style={{ padding: 8, borderRadius: 20, background: '#fff' }}>
       <a className="list-row-main row" style={{ flex: 1, minWidth: 0, gap: 12 }} {...link}>
@@ -175,7 +176,7 @@ export function MissRow({ c, link, note, missing, onHave }) {
       </a>
       {onHave && (
         <button type="button" className="btn-sm" style={{ flex: 'none', padding: '0 12px', fontSize: 13, background: 'var(--accent)' }}
-          aria-label={`J’ai ${missing[0]}, l’ajouter à mon bar`} onClick={onHave}>
+          aria-label={`J’ai ${missing[0]}, l’ajouter à ${addTo}`} onClick={onHave}>
           <Icon d={IC.plus} size={14} sw={3} />J’en ai
         </button>
       )}

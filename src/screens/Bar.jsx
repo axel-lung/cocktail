@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { GICON, GROUPS, PACKS } from '../../shared/catalog.js';
 import { Icon, IC, MissRow, ReadyRow, SearchField, Segmented, Switch } from '../components.jsx';
-import { linkProps, norm, PATHS, plural } from '../lib.js';
+import { norm, plural } from '../lib.js';
 
 export default function Bar({ ctx }) {
   const { s, actions, I, stockSet, bar, ui, setUi, open, openIngSheet, canEdit } = ctx;
@@ -43,17 +43,14 @@ export default function Bar({ ctx }) {
               <span className="small" style={{ fontWeight: 600, color: '#3F5A4E' }}>{plural(stockCount, 'ingrédient')}</span>
             </div>
             {stockCount ? (
-              <>
-                <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                  {s.stock.map((id) => (
-                    <span key={id} className="tray-chip pop">
-                      <span className="dot" aria-hidden="true" style={{ background: I[id][2], marginRight: 6 }} />{I[id][0]}
-                      <button type="button" aria-label={`Retirer ${I[id][0]}`} onClick={() => actions.toggleStock(id)}><Icon d={IC.x} size={14} sw={2.8} /></button>
-                    </span>
-                  ))}
-                </div>
-                <a className="btn" {...linkProps(PATHS.ideas)} onClick={(e) => { setUi({ ideasSrc: 'bar' }); linkProps(PATHS.ideas).onClick(e); }}>Choisir parmi ces ingrédients</a>
-              </>
+              <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                {s.stock.map((id) => (
+                  <span key={id} className="tray-chip pop">
+                    <span className="dot" aria-hidden="true" style={{ background: I[id][2], marginRight: 6 }} />{I[id][0]}
+                    <button type="button" aria-label={`Retirer ${I[id][0]}`} onClick={() => actions.toggleStock(id)}><Icon d={IC.x} size={14} sw={2.8} /></button>
+                  </span>
+                ))}
+              </div>
             ) : (
               <p style={{ fontSize: 14, lineHeight: 1.4, color: '#3F5A4E' }}>Ton bar est vide. Choisis un kit ou touche les ingrédients ci-dessous.</p>
             )}

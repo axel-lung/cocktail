@@ -35,17 +35,17 @@ export function toCocktail(r, I) {
 }
 
 // ---------- idées ----------
-// Cocktails à proposer à partir de quelques ingrédients choisis (picks) : ceux qui en
-// utilisent au moins un, en commençant par ceux qui en utilisent le plus. Un ingrédient
-// choisi compte comme disponible, même s'il n'est pas dans le bar.
-export function suggest(cocktails, picks, stockSet) {
+// Cocktails à proposer à partir des seuls ingrédients choisis (picks), sans regarder le
+// bar : ceux qui en utilisent au moins un. D'abord ceux à qui il manque le moins de
+// choses, puis ceux qui utilisent le plus d'ingrédients choisis.
+export function suggest(cocktails, picks) {
   const found = cocktails
     .map((c) => {
       const ids = c.ing.map((x) => x[0]);
-      return { c, used: picks.filter((id) => ids.includes(id)), miss: ids.filter((id) => !stockSet.has(id) && !picks.includes(id)) };
+      return { c, used: picks.filter((id) => ids.includes(id)), miss: ids.filter((id) => !picks.includes(id)) };
     })
     .filter((x) => x.used.length)
-    .sort((a, b) => b.used.length - a.used.length || a.miss.length - b.miss.length);
+    .sort((a, b) => a.miss.length - b.miss.length || b.used.length - a.used.length);
   return { ready: found.filter((x) => !x.miss.length), almost: found.filter((x) => x.miss.length) };
 }
 

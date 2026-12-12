@@ -1,27 +1,24 @@
 import { useRef } from 'react';
 import { GROUPS } from '../../shared/catalog.js';
-import { Icon, IC, MissRow, ReadyRow, SearchField, Segmented, Switch } from '../components.jsx';
+import { Icon, IC, MissRow, ReadyRow, SearchField, Switch } from '../components.jsx';
 import { goBack, norm, plural, suggest } from '../lib.js';
 
 const FIRST = 5; // cocktails incomplets affichés d'emblée
 
-// « Avec quoi ce soir ? » : on part de quelques ingrédients choisis, là où « Mon bar »
-// part de tout ce que l'on a.
+// « Avec quoi ce soir ? » : on part des seuls ingrédients cochés ici. Indépendant de
+// « Mon bar », qui n'est ni lu ni modifié.
 export default function Ideas({ ctx }) {
-  const { s, actions, I, all, ok, stockSet, ui, setUi, open } = ctx;
+  const { s, actions, I, all, ok, ui, setUi, open } = ctx;
   const results = useRef(null);
   const noAlc = s.prefs.noAlc;
 
   // En mode sans alcool, les alcools ne sont ni proposés ni pris en compte.
   const usable = (id) => I[id] && !(noAlc && I[id][1] === 'Alcools');
   const picks = ui.ideas.filter(usable);
-  const barCount = s.stock.filter(usable).length;
-  const src = barCount ? ui.ideasSrc : 'all';
-  const q = src === 'all' ? norm(ui.ideasQ) : '';
-  const shown = Object.keys(I).filter(usable)
-    .filter((id) => (src === 'all' ? norm(I[id][0]).includes(q) : stockSet.has(id) || picks.includes(id)));
+  const q = norm(ui.ideasQ);
+  const shown = Object.keys(I).filter((id) => usable(id) && norm(I[id][0]).includes(q));
 
-  const { ready, almost } = suggest(all.filter(ok), picks, stockSet);
+  const { ready, almost } = suggest(all.filter(ok), picks);
   const visible = ui.ideasMore ? almost : almost.slice(0, FIRST);
   const toggle = (id) => setUi({ ideas: ui.ideas.includes(id) ? ui.ideas.filter((x) => x !== id) : [...ui.ideas, id], ideasMore: false });
   // Inutile de rappeler l'ingrédient quand un seul est choisi.
@@ -36,17 +33,13 @@ export default function Ideas({ ctx }) {
   return (
     <div className="page">
       <div className="row up" style={{ gap: 12 }}>
-        <button type="button" className="icon-btn" aria-label="Retour" onClick={() => goBack('/bar')}><Icon d={IC.back} size={22} sw={2.4} /></button>
+        <button type="button" className="icon-btn" aria-label="Retour" onClick={() => goBack('/')}><Icon d={IC.back} size={22} sw={2.4} /></button>
         <h1 className="title" style={{ fontSize: 28 }}>Avec quoi ce soir ?</h1>
       </div>
-      <p style={{ fontSize: 15, color: 'var(--muted)', lineHeight: 1.4 }}>Choisis un ou plusieurs ingrédients : on te propose les cocktails qui vont avec{barCount > 0 && ', en comptant aussi ce qu’il y a dans ton bar'}.</p>
+      <p style={{ fontSize: 15, color: 'var(--muted)', lineHeight: 1.4 }}>Choisis les ingrédients que tu as sous la main : on te propose les cocktails qui vont avec.</p>
 
       <div className="col" style={{ gap: 14 }}>
-        {barCount > 0 && (
-          <Segmented label="Ingrédients proposés" value={src} onChange={(ideasSrc) => setUi({ ideasSrc })}
-            items={[['bar', `Mon bar (${barCount})`], ['all', 'Tous']]} />
-        )}
-        {src === 'all' && <SearchField label="Chercher un ingrédient" value={ui.ideasQ} onChange={(ideasQ) => setUi({ ideasQ })} placeholder="Chercher un ingrédient…" />}
+        <SearchField label="Chercher un ingrédient" value={ui.ideasQ} onChange={(ideasQ) => setUi({ ideasQ })} placeholder="Chercher un ingrédient…" />
         <div className="row-between" style={{ flexWrap: 'wrap' }}>
           <Switch checked={noAlc} onChange={(v) => actions.setPref('noAlc', v)}>Sans alcool</Switch>
           {picks.length > 0 && <button type="button" className="link-btn" onClick={() => setUi({ ideas: [], ideasMore: false })}>Effacer mon choix ({picks.length})</button>}
@@ -94,7 +87,7 @@ export default function Ideas({ ctx }) {
             <h2 className="h2">Il manque quelque chose</h2>
             {visible.map(({ c, used, miss }) => (
               <MissRow key={c.id} c={c} link={open(c)} note={usedNote(used)} missing={miss.map((id) => I[id][0])}
-                onHave={miss.length === 1 ? () => actions.addStock(miss) : undefined} />
+                addTo="mon choix" onHave={miss.length === 1 ? () => setUi({ ideas: [...ui.ideas, ...miss] }) : undefined} />
             ))}
             {almost.length > visible.length && (
               <button type="button" className="btn" onClick={() => setUi({ ideasMore: true })}>

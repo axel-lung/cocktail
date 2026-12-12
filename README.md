@@ -1,6 +1,6 @@
 # Shaker — cocktail.alng.fr
 
-Application web de cocktails (mobile d'abord) : recettes, « Mon bar » (ce que je peux préparer avec ce que j'ai), « Avec quoi ce soir ? » (des idées à partir de quelques ingrédients choisis), shaker surprise, favoris, recettes et ingrédients maison. Tout se consulte sans compte, en lecture seule ; les comptes, créés par l'administrateur, sont ceux des gestionnaires qui tiennent le carnet de recettes.
+Application web de cocktails (mobile d'abord) : recettes, « Mon bar » (ce que je peux préparer avec ce que j'ai), « Avec quoi ce soir ? » (des idées à partir des seuls ingrédients cochés, sans tenir compte du bar), shaker surprise, favoris, recettes et ingrédients maison. Tout se consulte sans compte, en lecture seule ; les comptes, créés par l'administrateur, sont ceux des gestionnaires qui tiennent le carnet de recettes.
 
 - **Front** : React 18 + Vite (dossier `src/`), polices auto-hébergées (`public/fonts/`).
 - **API** : Node 22 + Express (dossier `server/`), base **PostgreSQL 16**.
