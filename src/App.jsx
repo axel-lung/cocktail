@@ -51,11 +51,12 @@ export default function App() {
   const I = useMemo(() => ({ ...ING, ...s.customIng }), [s.customIng]);
   // Recettes de base (dans leur version modifiée s'il y en a une), puis recettes maison.
   const { all, mine } = useMemo(() => {
-    const withPhoto = (c) => (s.photos[c.id] ? { ...c, photo: `/photos/${c.id}?v=${s.photos[c.id]}` } : c);
+    const url = (kind, id) => (s[kind][id] ? `/${kind}/${id}?v=${s[kind][id]}` : undefined);
+    const withMedia = (c) => ({ ...c, photo: url('photos', c.id), video: url('videos', c.id) });
     const saved = s.recipes.map((r) => toCocktail(r, I));
-    const own = saved.filter((c) => c.mine).map(withPhoto);
-    return { mine: own, all: [...COCKTAILS.map((c) => withPhoto(saved.find((x) => x.id === c.id) || c)), ...own] };
-  }, [s.recipes, s.photos, I]);
+    const own = saved.filter((c) => c.mine).map(withMedia);
+    return { mine: own, all: [...COCKTAILS.map((c) => withMedia(saved.find((x) => x.id === c.id) || c)), ...own] };
+  }, [s.recipes, s.photos, s.videos, I]);
   const stockSet = useMemo(() => new Set(s.stock), [s.stock]);
   const favSet = useMemo(() => new Set(s.favs), [s.favs]);
   const noAlc = s.prefs.noAlc;

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { FavButton, Glass, Icon, IC, Photo, photoOf } from '../components.jsx';
+import HeroVideo from '../HeroVideo.jsx';
 import { fmt, goBack, linkProps, navigate } from '../lib.js';
 
 export default function Detail({ ctx, c }) {
@@ -55,13 +56,14 @@ export default function Detail({ ctx, c }) {
 
   return (
     <div>
-      <div className="hero" style={{ background: c.bg }}>
+      <div className={`hero${c.video ? ' wide' : ''}`} style={{ background: c.bg }}>
         {photo ? <Photo src={photo} className="pop" /> : (
           <>
             <span aria-hidden="true" className="hero-ring spin" />
             <span className="pop" style={{ display: 'block', width: 170, height: 204, position: 'relative' }}><Glass c={c} className="flt" /></span>
           </>
         )}
+        {c.video && <HeroVideo key={c.video} src={c.video} />}
         <button type="button" className="icon-btn" style={{ left: 20 }} aria-label="Retour" onClick={() => goBack('/recettes')}>
           <Icon d={IC.back} size={22} sw={2.4} />
         </button>

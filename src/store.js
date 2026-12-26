@@ -3,7 +3,7 @@ import { builtin, DEFAULT_ACCENT, ING } from '../shared/catalog.js';
 import { api, AUTH_LOST, enqueue, newId } from './lib.js';
 
 const DEFAULT_PREFS = { noAlc: false, barOnly: false, accent: DEFAULT_ACCENT };
-const EMPTY = { user: null, stock: [], favs: [], prefs: DEFAULT_PREFS, customIng: {}, recipes: [], photos: {} };
+const EMPTY = { user: null, stock: [], favs: [], prefs: DEFAULT_PREFS, customIng: {}, recipes: [], photos: {}, videos: {} };
 
 // Visiteur (sans compte) : son bar, ses favoris et ses réglages restent dans ce navigateur.
 const VISITOR_KEY = 'shaker:visitor';
@@ -31,7 +31,7 @@ const personal = ({ stock, favs, prefs }, customIng) => ({
 function fromServer(d) {
   if (d.user?.role === 'admin') return { ...EMPTY, user: d.user };
   const customIng = Object.fromEntries((d.ingredients || []).map((i) => [i.id, [i.name, i.grp, i.color]]));
-  return { user: d.user, ...personal(d.user ? d : readVisitor(), customIng), customIng, recipes: d.recipes || [], photos: d.photos || {} };
+  return { user: d.user, ...personal(d.user ? d : readVisitor(), customIng), customIng, recipes: d.recipes || [], photos: d.photos || {}, videos: d.videos || {} };
 }
 
 export function useStore(toast) {
@@ -158,6 +158,21 @@ export function useStore(toast) {
         update((p) => {
           const { [id]: _old, ...rest } = p.photos;
           return { photos: version ? { ...rest, [id]: version } : rest };
+        });
+      },
+      // Même principe. Hors de la file d'attente : l'envoi peut être long et ne doit
+      // pas retarder l'enregistrement du bar ou des favoris.
+      saveVideo: async (id, blob) => {
+        let version;
+        try {
+          ({ version } = await api(blob ? 'PUT' : 'DELETE', `/api/recipes/${id}/video`, blob || undefined));
+        } catch (e) {
+          report(e);
+          throw e;
+        }
+        update((p) => {
+          const { [id]: _old, ...rest } = p.videos;
+          return { videos: version ? { ...rest, [id]: version } : rest };
         });
       },
       // Pour une recette de base : rétablit la version d'origine, qui reste en favori.

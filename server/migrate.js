@@ -104,6 +104,20 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    id: 5,
+    name: 'vidéos des cocktails',
+    sql: `
+      CREATE TABLE videos (
+        recipe_id  text PRIMARY KEY,
+        data       bytea NOT NULL,
+        version    text NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      -- Sans compression (un MP4 l'est déjà) : on lit un morceau sans charger le reste.
+      ALTER TABLE videos ALTER COLUMN data SET STORAGE EXTERNAL;
+    `,
+  },
 ];
 
 async function main() {

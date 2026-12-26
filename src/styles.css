@@ -218,8 +218,15 @@ a.ccard-main, a.mini-card, a.list-row, a.list-row-main { color: inherit; text-de
 /* ---------- détail ---------- */
 .hero { position: relative; height: 300px; display: grid; place-items: center; overflow: hidden; }
 .hero > .photo { position: absolute; inset: 0; margin: auto; }
+/* Avec une vidéo : cadre 16:9, plus les 28px que recouvre la fiche. */
+.hero.wide { height: auto; }
+.hero.wide::before { content: ''; grid-area: 1 / 1; width: 100%; aspect-ratio: 16 / 9; margin-bottom: 28px; }
+.hero.wide > :not(.photo, .hero-video, .icon-btn) { grid-area: 1 / 1; }
+.hero-video { position: absolute; top: 0; left: 0; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; opacity: 0; transition: opacity .6s; pointer-events: none; }
+.hero-video.on { opacity: 1; }
 .hero-ring { position: absolute; width: 250px; height: 250px; border-radius: 50%; border: 3px dashed rgba(31, 26, 61, .18); }
 .hero .icon-btn { position: absolute; top: calc(20px + env(safe-area-inset-top, 0px)); }
+.hero .hero-play { top: auto; right: 20px; bottom: 40px; background: rgba(255, 255, 255, .8); }
 .sheet-top { margin-top: -28px; position: relative; background: var(--bg); border-radius: 28px 28px 0 0; padding: 24px 20px 0; display: flex; flex-direction: column; gap: 18px; }
 .ing-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .ing-list li { display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: #fff; border-radius: 18px; }
@@ -231,6 +238,9 @@ a.ccard-main, a.mini-card, a.list-row, a.list-row-main { color: inherit; text-de
 .steps li { display: flex; gap: 12px; align-items: flex-start; }
 .step-num { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--ink); display: grid; place-items: center; font-weight: 800; font-size: 14px; }
 .stepper { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 18px; border-radius: 28px; background: #fff; }
+
+/* ---------- éditeur ---------- */
+.video-preview { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 16px; margin-bottom: 10px; background: var(--line); }
 
 /* ---------- navigation ---------- */
 .nav {

@@ -3,6 +3,7 @@ import { builtin, G, GL, LEVELS, LIMITS, SW, TIMES, UNIT_DEF, UNITS } from '../.
 import { CocktailArt, Icon, IC } from '../components.jsx';
 import { goBack, linkProps, navigate, newId, norm, plural } from '../lib.js';
 import { preparePhoto } from '../photo.js';
+import { prepareVideo } from '../video.js';
 
 const blank = () => ({ name: '', desc: '', glass: 'rocks', color: 0, time: '5 min', level: 'Facile', ing: [], steps: [''], pickQ: '' });
 const qtyText = (q) => (q == null ? '' : String(q).replace('.', ','));
@@ -61,14 +62,22 @@ export default function Editor({ ctx, editId, baseId }) {
   const fileRef = useRef(null);
   const savedPhoto = editId && all.find((c) => c.id === editId)?.photo;
   const photoUrl = photo === undefined ? savedPhoto : photo?.url;
+  // Même principe pour la vidéo.
+  const [video, setVideo] = useState(undefined);
+  const [checking, setChecking] = useState(false);
+  const videoRef = useRef(null);
+  const savedVideo = editId && all.find((c) => c.id === editId)?.video;
+  const videoUrl = video === undefined ? savedVideo : video?.url;
+  useEffect(() => () => { if (video) URL.revokeObjectURL(video.url); }, [video]);
+  const mediaChanged = photo !== undefined || video !== undefined;
 
   const dirty = useMemo(() => JSON.stringify({ ...draft, pickQ: '' }) !== JSON.stringify({ ...initial, pickQ: '' }), [draft, initial]);
   useEffect(() => {
-    if ((!dirty && photo === undefined) || saving) return undefined;
+    if ((!dirty && !mediaChanged) || saving) return undefined;
     const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty, photo, saving]);
+  }, [dirty, mediaChanged, saving]);
 
   const base = builtin(editId); // recette de base en cours de modification
   const leave = () => {
@@ -104,7 +113,7 @@ export default function Editor({ ctx, editId, baseId }) {
   const full = draft.ing.length >= LIMITS.ing;
 
   const missing = [draft.name.trim() ? null : 'un nom', rows.length ? null : 'au moins un ingrédient'].filter(Boolean);
-  const canSave = !missing.length && !saving && !preparing;
+  const canSave = !missing.length && !saving && !preparing && !checking;
 
   const pickPhoto = async (e) => {
     const file = e.target.files[0];
@@ -119,6 +128,19 @@ export default function Editor({ ctx, editId, baseId }) {
     setPreparing(false);
   };
 
+  const pickVideo = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    setChecking(true);
+    try {
+      setVideo(await prepareVideo(file));
+    } catch (err) {
+      toast(err.message);
+    }
+    setChecking(false);
+  };
+
   const save = async () => {
     if (!canSave) return;
     const ing = rows.map((x) => {
@@ -130,10 +152,11 @@ export default function Editor({ ctx, editId, baseId }) {
     const r = { id, name: draft.name.trim(), desc: draft.desc.trim(), glass: draft.glass, color: draft.color, time: draft.time, level: draft.level, ing, steps };
     setSaving(true);
     try {
-      // Seule la photo change : on n'enregistre pas la recette, pour qu'une recette
+      // Seule la photo ou la vidéo change : on n'enregistre pas la recette, pour qu'une recette
       // de base continue de suivre le catalogue.
-      if (!editId || dirty || photo === undefined) await actions.saveRecipe(r);
+      if (!editId || dirty || !mediaChanged) await actions.saveRecipe(r);
       if (photo !== undefined) await actions.savePhoto(id, photo && photo.blob);
+      if (video !== undefined) await actions.saveVideo(id, video && video.blob);
     } catch {
       setSaving(false);
       return;
@@ -167,6 +190,19 @@ export default function Editor({ ctx, editId, baseId }) {
           {photoUrl && <button type="button" className="btn-sm" disabled={saving} onClick={() => setPhoto(savedPhoto ? null : undefined)}><Icon d={IC.x} size={16} sw={2.6} />Retirer</button>}
         </div>
         <p className="small muted" style={{ marginTop: 8 }}>Recadrée au carré, au centre. Sans photo, on affiche le verre dessiné.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Vidéo</legend>
+        <input ref={videoRef} type="file" accept="video/mp4" hidden onChange={pickVideo} />
+        {videoUrl && <video key={videoUrl} src={videoUrl} className="video-preview" controls muted playsInline preload="metadata" aria-label="Aperçu de la vidéo" />}
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <button type="button" className="btn-sm" disabled={checking || saving} onClick={() => videoRef.current.click()}>
+            <Icon d={IC.video} size={18} />{checking ? 'Vérification…' : videoUrl ? 'Changer la vidéo' : 'Importer une vidéo'}
+          </button>
+          {videoUrl && <button type="button" className="btn-sm" disabled={saving} onClick={() => setVideo(savedVideo ? null : undefined)}><Icon d={IC.x} size={16} sw={2.6} />Retirer</button>}
+        </div>
+        <p className="small muted" style={{ marginTop: 8 }}>MP4, {LIMITS.video / 1024 / 1024} Mo maximum. Sur la recette, elle remplace la photo après 3 secondes, sans le son, recadrée en 16:9.</p>
       </fieldset>
 
       <label className="field">Nom du cocktail
@@ -296,7 +332,7 @@ export default function Editor({ ctx, editId, baseId }) {
         {missing.length > 0 && <p className="error-text" style={{ textAlign: 'center' }}>Il manque {missing.join(' et ')}.</p>}
         <button type="button" className="btn-big" disabled={!canSave} onClick={save}
           style={{ background: canSave ? 'var(--accent)' : '#E4EAE7', boxShadow: '0 5px 0 var(--ink)', fontSize: 19 }}>
-          {saving ? 'Enregistrement…' : editId ? 'Enregistrer les modifications' : 'Enregistrer la recette'}
+          {saving ? (video ? 'Envoi de la vidéo…' : 'Enregistrement…') : editId ? 'Enregistrer les modifications' : 'Enregistrer la recette'}
         </button>
       </div>
     </div>

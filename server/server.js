@@ -1,6 +1,8 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { pool, q, tx } from './db.js';
@@ -28,7 +30,7 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Content-Security-Policy', [
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:", "font-src 'self'", "connect-src 'self'", "manifest-src 'self'",
+    "img-src 'self' data:", "media-src 'self' blob:", "font-src 'self'", "connect-src 'self'", "manifest-src 'self'",
     "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
   ].join('; '));
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
@@ -143,15 +145,17 @@ app.use('/api', express.json({ limit: '64kb' }));
 async function loadState(user, db = pool) {
   const me = hasAccount(user) ? { username: user.username, role: user.role } : null;
   if (me?.role === 'admin') return { user: me };
-  const [ings, recs, pics] = await Promise.all([
+  const [ings, recs, pics, vids] = await Promise.all([
     db.query('SELECT id, name, grp, color FROM ingredients ORDER BY created_at'),
     db.query('SELECT id, data FROM recipes ORDER BY created_at'),
     db.query('SELECT recipe_id, version FROM photos'),
+    db.query('SELECT recipe_id, version FROM videos'),
   ]);
   const shared = {
     ingredients: ings.rows,
     recipes: recs.rows.map((r) => ({ ...r.data, id: r.id })),
     photos: Object.fromEntries(pics.rows.map((r) => [r.recipe_id, r.version])),
+    videos: Object.fromEntries(vids.rows.map((r) => [r.recipe_id, r.version])),
   };
   if (!me) return { user: null, ...shared };
   return { user: me, stock: user.stock, favs: user.favs, prefs: user.prefs || {}, ...shared };
@@ -289,9 +293,10 @@ app.delete('/api/recipes/:id', manager, wrap(async (req, res) => {
   if (!isId(id)) fail(400, 'Identifiant invalide.');
   await tx(async (db) => {
     await db.query('DELETE FROM recipes WHERE id = $1', [id]);
-    if (builtin(id)) return; // elle garde sa photo
-    // Recette maison : sa photo part avec elle, et on la retire des favoris de tout le monde
+    if (builtin(id)) return; // elle garde sa photo et sa vidéo
+    // Recette maison : sa photo et sa vidéo partent avec elle, et on la retire des favoris de tout le monde
     await db.query('DELETE FROM photos WHERE recipe_id = $1', [id]);
+    await db.query('DELETE FROM videos WHERE recipe_id = $1', [id]);
     await db.query('UPDATE users SET favs = array_remove(favs, $1) WHERE $1 = ANY(favs)', [id]);
   });
   res.json({ ok: true });
@@ -332,6 +337,68 @@ app.get('/photos/:id', wrap(async (req, res) => {
     ? await q('SELECT type, data, version FROM photos WHERE recipe_id = $1', [req.params.id]) : { rows: [] };
   if (!p) return res.status(404).type('txt').send('Introuvable.');
   res.set('Cache-Control', req.query.v === p.version ? 'public, max-age=31536000, immutable' : 'no-cache').type(p.type).send(p.data);
+}));
+
+// ---------- vidéos ----------
+// MP4 envoyé tel quel. Un MP4 commence par un bloc « ftyp » ; « qt » désigne un .mov.
+const isMp4 = (buf) => buf.toString('latin1', 4, 8) === 'ftyp' && buf.toString('latin1', 8, 10) !== 'qt';
+
+app.put('/api/recipes/:id/video', manager, express.raw({ type: 'video/mp4', limit: LIMITS.video }), wrap(async (req, res) => {
+  const { id } = req.params;
+  if (!isId(id)) fail(400, 'Identifiant invalide.');
+  if (!Buffer.isBuffer(req.body) || !isMp4(req.body)) fail(400, 'Cette vidéo n’est pas un fichier MP4 valide.');
+  if (!builtin(id) && !(await recipeIds()).has(id)) fail(404, 'Cette recette n’existe plus.');
+  const version = sha(req.body).slice(0, 16);
+  await q(`INSERT INTO videos (recipe_id, data, version) VALUES ($1, $2, $3)
+           ON CONFLICT (recipe_id) DO UPDATE SET data = EXCLUDED.data,
+             version = EXCLUDED.version, updated_at = now()`, [id, req.body, version]);
+  res.json({ ok: true, version });
+}));
+
+app.delete('/api/recipes/:id/video', manager, wrap(async (req, res) => {
+  if (!isId(req.params.id)) fail(400, 'Identifiant invalide.');
+  await q('DELETE FROM videos WHERE recipe_id = $1', [req.params.id]);
+  res.json({ ok: true });
+}));
+
+// Lue par morceaux dans la base, au rythme du navigateur.
+const VIDEO_CHUNK = 512 * 1024;
+async function* readVideo(id, version, start, end) {
+  for (let pos = start; pos <= end; pos += VIDEO_CHUNK) {
+    const { rows: [r] } = await q('SELECT substring(data FROM $3::int FOR $4::int) AS part FROM videos WHERE recipe_id = $1 AND version = $2',
+      [id, version, pos + 1, Math.min(VIDEO_CHUNK, end - pos + 1)]);
+    if (!r) throw new Error('vidéo remplacée ou supprimée pendant la lecture');
+    yield r.part;
+  }
+}
+
+// Publique, comme les photos. Safari ne lit une vidéo que si le serveur accepte les
+// demandes partielles (en-tête Range).
+app.get('/videos/:id', wrap(async (req, res) => {
+  const { id } = req.params;
+  const { rows: [v] } = isId(id)
+    ? await q('SELECT version, octet_length(data) AS size FROM videos WHERE recipe_id = $1', [id]) : { rows: [] };
+  if (!v) return res.status(404).type('txt').send('Introuvable.');
+  const etag = `"${v.version}"`;
+  res.set({
+    'Accept-Ranges': 'bytes', ETag: etag,
+    'Cache-Control': req.query.v === v.version ? 'public, max-age=31536000, immutable' : 'no-cache',
+  });
+  let start = 0, end = v.size - 1;
+  const ifRange = req.get('If-Range');
+  const range = !ifRange || ifRange === etag ? req.range(v.size) : undefined;
+  if (range === -1) return res.status(416).set('Content-Range', `bytes */${v.size}`).end();
+  if (Array.isArray(range) && range.type === 'bytes' && range.length === 1) {
+    [{ start, end }] = range;
+    res.status(206).set('Content-Range', `bytes ${start}-${end}/${v.size}`);
+  }
+  res.type('mp4').set('Content-Length', String(end - start + 1));
+  if (req.method === 'HEAD') return res.end();
+  try {
+    await pipeline(Readable.from(readVideo(id, v.version, start, end), { highWaterMark: 1 }), res);
+  } catch (err) {
+    if (err.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw err; // le visiteur a quitté la page
+  }
 }));
 
 // ---------- comptes ----------
@@ -466,6 +533,7 @@ app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
   if (err.type === 'entity.too.large' && req.path.endsWith('/photo')) return res.status(413).json({ error: 'Cette photo est trop lourde.' });
+  if (err.type === 'entity.too.large' && req.path.endsWith('/video')) return res.status(413).json({ error: 'Cette vidéo est trop lourde.' });
   if (err.type === 'entity.parse.failed' || err.type === 'entity.too.large') return res.status(400).json({ error: 'Requête invalide.' });
   console.error(`[web] ${req.method} ${req.path} :`, err);
   res.status(500).json({ error: 'Erreur du serveur, réessaie dans un instant.' });

@@ -61,7 +61,7 @@ export function enqueue(fn) {
 }
 export async function api(method, url, body, { keepalive = false } = {}) {
   let res;
-  const file = body instanceof Blob; // photo : envoyée telle quelle
+  const file = body instanceof Blob; // photo ou vidéo : envoyée telle quelle
   try {
     res = await fetch(url, {
       method,
